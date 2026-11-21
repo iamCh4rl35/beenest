@@ -32,6 +32,7 @@ import atexit
 import configparser
 import contextlib
 import datetime
+import filecmp
 import functools
 import getpass
 import glob
@@ -955,8 +956,9 @@ def run_system_command(args, timeout=60):
                           check=True, timeout=timeout)
 
 
-# ---- Logo startowe w kolorach motywu wyświetlacza: (tło, „BEE”, „NEST”) – zmierzone z CSS panelu na wyświetlaczu.
-# Serwer zapisuje data/logo.png (+ logo.color = tło, logo.theme = wariant). Tło kiosku (pi/background.sh) bierze je od razu,
+# ---- Logo startowe w kolorach motywu wyświetlacza: (tło, „BEE”, „Nest”) – zmierzone z CSS panelu na wyświetlaczu.
+# Obrazy są gotowe w pi/boot-logos/ (rysuje je na PC pi/make_boot_logos.py ze static/logo.svg i tych kolorów).
+# Serwer kopiuje wariant do data/logo.png (+ logo.color = tło, logo.theme = wariant). Tło kiosku (pi/background.sh) bierze je od razu,
 # Plymouth po przebudowie initramfs – robi to usługa beenest-logo (root, pi/install.sh), gdy logo.png się zmieni.
 BOOT_LOGO_COLORS = {
     "white-pollen/normal": ("#FFFFFF", "#0F0F10", "#FF8A00"),
@@ -979,22 +981,20 @@ def update_boot_logo():
         dev = get_device_settings(DISPLAY_ADDRESSES[0])
         key = f"{dev['theme']}/{'high' if dev['highContrast'] else 'normal'}"
         data = os.path.join(ROOT, "data")
-        try:
-            with open(os.path.join(data, "logo.theme"), encoding="utf-8") as f:
-                if f.read().strip() == key and os.path.exists(os.path.join(data, "logo.png")):
-                    return
+        source = os.path.join(ROOT, "pi", "boot-logos", key.replace("/", "-") + ".png")
+        try:        # ten sam obraz już jest (porównanie treści – po zmianie logo w repozytorium wchodzi nowe)
+            if filecmp.cmp(source, os.path.join(data, "logo.png"), shallow=False):
+                return
         except OSError:
             pass
-        bg, bee, nest = BOOT_LOGO_COLORS[key]
         try:
-            subprocess.run([sys.executable, os.path.join(ROOT, "pi", "logo.py"), os.path.join(ROOT, "pi", "boot-logo.png"),
-                            os.path.join(data, "logo.png.tmp"), bg, bee, nest], check=True, capture_output=True, timeout=120)
-            for name, text in (("logo.color", bg), ("logo.theme", key)):
+            shutil.copyfile(source, os.path.join(data, "logo.png.tmp"))
+            for name, text in (("logo.color", BOOT_LOGO_COLORS[key][0]), ("logo.theme", key)):
                 with open(os.path.join(data, name), "w", encoding="utf-8") as f:
                     f.write(text + "\n")
             os.replace(os.path.join(data, "logo.png.tmp"), os.path.join(data, "logo.png"))
             log(f"logo startowe: {key}")
-        except (OSError, subprocess.SubprocessError) as e:
+        except OSError as e:
             log(f"logo startowe: błąd: {e!r}")
 
 

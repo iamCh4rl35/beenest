@@ -290,7 +290,7 @@ mkdir -p "$THEME"
 cp /usr/share/plymouth/themes/pix/pix.script "$THEME/beenest.script"
 # Logo w kolorach motywu wyświetlacza, jeśli serwer już je przygotował (data/logo.png), inaczej oryginał
 if [ -s "$APP_DIR/data/logo.png" ]; then cp "$APP_DIR/data/logo.png" "$THEME/splash.png"
-else cp "$PI_DIR/boot-logo.png" "$THEME/splash.png"; fi
+else cp "$PI_DIR/boot-logos/night-black-normal.png" "$THEME/splash.png"; fi
 cat > "$THEME/beenest.plymouth" <<EOF
 [Plymouth Theme]
 Name=beenest

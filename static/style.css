@@ -191,17 +191,20 @@ body {
   transition: background .3s;
 }
 
+/* Logo = static/logo.svg (symbol #logo). Kolory napisu z motywu: „BEE” jak tekst, „Nest” jak akcent;
+   pszczółka ma stałe kolory. Zmienne przechodzą do środka <use>. */
 .logo {
-  font-size: clamp(26px, 3.5vw, 34px);
-  font-weight: 900;
-  letter-spacing: 2px;
-  color: var(--black);
-  text-decoration: none;
-  line-height: 1;
+  --logo-bee: var(--black);
+  --logo-nest: var(--orange);
+  display: block;
+  line-height: 0;
 }
 
-.logo span {
-  color: var(--orange);
+.logo svg {
+  display: block;
+  height: clamp(24px, 3.2vw, 32px);
+  width: auto;
+  aspect-ratio: 1521 / 261;
 }
 
 .datetime {

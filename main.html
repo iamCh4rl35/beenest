@@ -17,7 +17,7 @@
       data-device="{{ 'display' if auth.display else 'phone' }}">
 
   <header class="topbar">
-    <a href="#home" class="logo">BEE<span>NEST</span></a>
+    <a href="#home" class="logo" aria-label="BEENest – strona główna"><svg viewBox="0 0 1521 261" aria-hidden="true"><use href="{{ url_for('static', filename='logo.svg') }}#logo"></use></svg></a>
     <!-- Tylko wyświetlacz przy ulu, na środku paska: odblokowanie PIN-em / "Zahasłuj Panel" / stan Klucza -->
     <button type="button" class="lock-btn" id="lock-btn" hidden>
       <svg viewBox="0 0 24 24" id="lock-btn-icon"></svg>
@@ -871,7 +871,7 @@
   <!-- Niesparowany telefon widzi tylko to -->
   <div class="pair-screen" id="pair-screen" hidden>
     <div class="pair-card">
-      <div class="logo">BEE<span>NEST</span></div>
+      <div class="logo" role="img" aria-label="BEENest"><svg viewBox="0 0 1521 261" aria-hidden="true"><use href="{{ url_for('static', filename='logo.svg') }}#logo"></use></svg></div>
       <h1 id="pair-title">Sparuj to urządzenie z ulem</h1>
       <p class="lead" id="pair-lead">Na wyświetlaczu ula otwórz Ustawienia → Działanie → Sparuj urządzenie, a potem zeskanuj kod QR albo wpisz 6 cyfr.</p>
       <form id="pair-form" autocomplete="off">
@@ -901,7 +901,7 @@
   <div class="setup" id="setup" hidden>
     <section class="setup-card" aria-labelledby="setup-title">
       <div class="setup-scroll">
-        <div class="logo">BEE<span>NEST</span></div>
+        <div class="logo" role="img" aria-label="BEENest"><svg viewBox="0 0 1521 261" aria-hidden="true"><use href="{{ url_for('static', filename='logo.svg') }}#logo"></use></svg></div>
         <h1 id="setup-title">Skonfigurujmy to urządzenie</h1>
         <!-- tu na czas konfiguratora trafia zakładka Wygląd z Ustawień -->
         <div id="setup-appearance"></div>
