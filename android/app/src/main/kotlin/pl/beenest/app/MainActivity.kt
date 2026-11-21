@@ -100,7 +100,8 @@ class MainActivity : Activity() {
         setTheme(THEMES[prefs.getString("theme", "material-you")] ?: R.style.Theme_BEENest)
         super.onCreate(savedInstanceState)
         // Rysujemy pod paskiem stanu i nawigacji (Android 15 i tak to wymusza); strona dostaje wcięcia
-        window.setDecorFitsSystemWindows(false)
+        @Suppress("DEPRECATION")            // Android 15+ i tak rysuje pod paskami; wcześniej trzeba o to poprosić
+        if (Build.VERSION.SDK_INT < 35) window.setDecorFitsSystemWindows(false)
         val root = FrameLayout(this)
         web = buildWebView()
         offline = buildOfflineScreen()
@@ -109,13 +110,14 @@ class MainActivity : Activity() {
         setContentView(root)
         root.setOnApplyWindowInsetsListener { _, wi -> onInsets(wi); wi }
         applyThemeColors()
-        connect()
+        connect(askSystem = true)
     }
 
     override fun onResume() {
         super.onResume()
-        // Powrót z ustawień Wi-Fi: może telefon jest już w sieci ula
-        if (!pageLoaded && !connecting && !demo) connect()
+        // Powrót z ustawień Wi-Fi albo z okna systemu: tylko sprawdzenie, czy telefon jest już w sieci ula – bez
+        // ponownej prośby do systemu (inaczej okno „Połączyć z…” wracało w kółko i zasłaniało Tryb Demo)
+        if (!pageLoaded && !connecting && !demo) connect(askSystem = false)
     }
 
     override fun onPause() {
@@ -130,18 +132,21 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- Wi-Fi ula
 
-    /** 1) Wi-Fi, w którym jest już ul → przypięcie. 2) Zapamiętana sieć ula → prośba do systemu. 3) Ekran „Nie widzę ula”. */
-    private fun connect() {
+    /** 1) Wi-Fi, w którym jest już ul → przypięcie. 2) Zapamiętana sieć ula → prośba do systemu (tylko askSystem:
+     *  przy starcie i po „Połącz ponownie”). 3) Ekran „Szukam ula…”. */
+    private fun connect(askSystem: Boolean) {
         connecting = true
         showOffline(connectingNow = true)
         thread {
+            @Suppress("DEPRECATION")        // lista sieci w tej chwili – prościej niż nasłuch zmian
             val found = cm.allNetworks.firstOrNull { n ->
                 cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && reachesHive(n)
             }
             runOnUiThread {
                 when {
                     found != null -> useHive(found)
-                    prefs.contains("ssid") -> requestHiveWifi()
+                    demo -> Unit
+                    askSystem && prefs.contains("ssid") -> requestHiveWifi()
                     else -> { connecting = false; showOffline(connectingNow = false) }
                 }
             }
@@ -165,10 +170,10 @@ class MainActivity : Activity() {
             .setNetworkSpecifier(spec)
             .build()
         val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { runOnUiThread { useHive(network) } }
-            override fun onUnavailable() { runOnUiThread { connecting = false; showOffline(connectingNow = false) } }
+            override fun onAvailable(network: Network) { runOnUiThread { if (!demo) useHive(network) } }
+            override fun onUnavailable() { runOnUiThread { connecting = false; if (!demo) showOffline(connectingNow = false) } }
             override fun onLost(network: Network) {
-                runOnUiThread { if (network == hiveNetwork) { hiveNetwork = null; pageLoaded = false; showOffline(false) } }
+                runOnUiThread { if (network == hiveNetwork && !demo) { hiveNetwork = null; pageLoaded = false; showOffline(false) } }
             }
         }
         wifiRequest?.let { runCatching { cm.unregisterNetworkCallback(it) } }
@@ -199,6 +204,7 @@ class MainActivity : Activity() {
     /** Wersja demonstracyjna: ta sama strona na losowych danych, bez ula (do następnego uruchomienia aplikacji). */
     private fun startDemo() {
         demo = true
+        connecting = false
         wifiRequest?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         wifiRequest = null
         cm.bindProcessToNetwork(null)
@@ -283,7 +289,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             listOf(
-                Triple(R.string.retry, true) { connect() },
+                Triple(R.string.retry, true) { connect(askSystem = true) },
                 Triple(R.string.wifi_settings, false) { startActivity(Intent(Settings.Panel.ACTION_WIFI)) },
                 Triple(R.string.demo, false) { startDemo() },
             ).forEach { (text, primary, action) ->
@@ -319,7 +325,10 @@ class MainActivity : Activity() {
     private fun showOffline(connectingNow: Boolean) {
         offline.visibility = View.VISIBLE
         spinner.visibility = if (connectingNow) View.VISIBLE else View.GONE
-        buttons.visibility = if (connectingNow) View.GONE else View.VISIBLE
+        // „Połącz ponownie” i „Ustawienia Wi-Fi” – po nieudanym szukaniu; „Tryb Demo” (ostatni) – zawsze, także w trakcie
+        for (i in 0 until buttons.childCount) {
+            buttons.getChildAt(i).visibility = if (connectingNow && i < buttons.childCount - 1) View.GONE else View.VISIBLE
+        }
         offlineText.setText(when {
             connectingNow -> R.string.connecting
             prefs.contains("ssid") -> R.string.offline_text_known

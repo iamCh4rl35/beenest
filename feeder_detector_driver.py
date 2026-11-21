@@ -14,7 +14,6 @@ Czujniki widzą tylko ciecz (syrop). Ciasta / fondantu przez ściankę nie wykry
 Data ostatniego napełnienia NIE pochodzi z czujnika: app.py sam ją wykrywa
 (gdy poziom nagle wzrośnie) i zapisuje w bazie.
 """
-import random
 
 import hardware
 

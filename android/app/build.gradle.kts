@@ -11,7 +11,7 @@ val keystore = Properties().apply {
 }
 
 // Tryb demonstracyjny: strona z ula (main.html + static/) zapisana w zasobach aplikacji – android/make_demo.py
-val makeDemo by tasks.registering(Exec::class) {
+val makeDemo = tasks.register<Exec>("makeDemo") {
     workingDir = rootProject.projectDir.parentFile
     commandLine("python3", "android/make_demo.py")
 }
@@ -25,8 +25,8 @@ android {
         applicationId = "pl.beenest.app"
         minSdk = 29          // Android 10: łączenie z Wi-Fi ula (WifiNetworkSpecifier)
         targetSdk = 36
-        versionCode = 2
-        versionName = "a.0.1"
+        versionCode = 3
+        versionName = "a.0.2"
     }
 
     signingConfigs {

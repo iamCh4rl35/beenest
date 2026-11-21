@@ -2227,8 +2227,8 @@ body[data-contrast="high"] .chart-line {
 /* Dock jedzie w lewy róg, przycisk zamknięcia pojawia się w prawym, "Wróć" znika */
 .page.cam-max .camera-dock {
   position: fixed;
-  top: 16px;
-  left: 16px;
+  top: calc(16px + var(--safe-top, 0px));     /* aplikacja: pod paskiem stanu i przednią kamerą telefonu */
+  left: calc(16px + var(--safe-left, 0px));
   z-index: 85;
   margin: 0;
 }
@@ -2241,8 +2241,8 @@ body[data-contrast="high"] .chart-line {
 
 .cam-close {
   position: fixed;
-  top: 16px;
-  right: 16px;
+  top: calc(16px + var(--safe-top, 0px));
+  right: calc(16px + var(--safe-right, 0px));
   z-index: 85;
   width: 46px;
   height: 46px;
@@ -2471,19 +2471,6 @@ body[data-contrast="high"] .chart-line {
 
   .settings-nav {
     width: 100%;
-  }
-
-  .camera-dock.vertical {
-    flex-direction: row;
-    border-radius: 999px;
-    overflow-x: auto;
-  }
-
-  .camera-dock.vertical .camera-dock-btn {
-    width: auto;
-    flex: 1;
-    justify-content: center;
-    padding: 8px 10px;
   }
 
 
@@ -4052,5 +4039,20 @@ body.is-demo .topbar {
 
   .monitor-side .stat .pill {
     white-space: normal;
+  }
+}
+
+/* Atmosfera: „minimum / maksimum” – na telefonie skrót „min. / max.” (życzenie użytkownika) */
+.word-short {
+  display: none;
+}
+
+@media (max-width: 850px) {
+  .word-long {
+    display: none;
+  }
+
+  .word-short {
+    display: inline;
   }
 }

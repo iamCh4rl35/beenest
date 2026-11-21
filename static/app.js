@@ -213,7 +213,6 @@
 
   // id elementu w main.html -> nazwa ustawienia
   const SELECTS = {
-    'theme-select': 'theme',
     'atmo-data-select': 'atmoData',
     'temp-highlight-select': 'tempHighlight',
     'temp-range-select': 'tempRange',
@@ -227,7 +226,6 @@
     'data-retention-select': 'dataRetention'
   };
   const TOGGLES = {
-    'contrast-toggle': 'highContrast',
     'feeder-rate-toggle': 'feederRate',
     'feeder-alarm-toggle': 'feederAlarm',
     'feeder-words-toggle': 'feederWords'
@@ -328,12 +326,6 @@
     if (key === 'brightness') applyBrightness(value);
     pushSettings({ [key]: value });
     render();
-  }
-
-  // Suwak jasności (Wygląd, tylko wyświetlacz): podgląd w trakcie przesuwania, zapis po puszczeniu
-  if ($('brightness-range')) {
-    $('brightness-range').addEventListener('input', e => applyBrightness(e.target.value));
-    $('brightness-range').addEventListener('change', e => onSettingChange('brightness', String(e.target.value)));
   }
 
   Object.keys(SELECTS).forEach(id => {
@@ -584,9 +576,19 @@
       pageTimer = setTimeout(finishPageAnim, PAGE_TIME);
     }
     pages.forEach(p => p.classList.toggle("active", p === page));
-    window.scrollTo({ top: 0, behavior: "auto" });
-    main.scrollTop = 0;
+    const toHome = page.id === 'home';
+    const restore = () => {
+      window.scrollTo({ top: toHome ? homeScroll.win : 0, behavior: "auto" });
+      main.scrollTop = toHome ? homeScroll.main : 0;
+    };
+    restore();
+    // w trakcie animacji strona jest krótsza (przewinięcie się przycina) – jeszcze raz po jej końcu
+    if (toHome) setTimeout(() => { if ((location.hash || '#home') === '#home') restore(); }, PAGE_TIME + 20);
   }
+  // Menu główne pamięta, gdzie było przewinięte – powrót z karty wraca w to samo miejsce; podstrony od góry.
+  // Zapis przy kliknięciu (przed nawigacją): zmiana #adresu najpierw sama przewija do sekcji o tym id.
+  let homeScroll = { win: 0, main: 0 };
+  $('home').addEventListener('click', () => { homeScroll = { win: window.scrollY, main: main.scrollTop }; }, true);
   window.addEventListener("hashchange", route);
   route();
 
@@ -1556,15 +1558,14 @@
   const outletRange = $('outlet-range');
   let outletLastSent = 0, outletPending = null;
   const outletSend = () => { outletLastSent = Date.now(); outletPending = null; moveOutlet(+outletRange.value); };
-  const outletAllowed = () => sec.no_security || isAdmin();
   outletRange.addEventListener('input', () => {
-    if (!outletAllowed()) { renderOutlet(); return; }
+    if (!outletAllowedNow()) { renderOutlet(); return; }
     $('outlet-range-value').textContent = outletRange.value + ' %';
     clearTimeout(outletPending);
     const wait = OUTLET_SEND_EVERY - (Date.now() - outletLastSent);
     if (wait <= 0) outletSend(); else outletPending = setTimeout(outletSend, wait);
   });
-  outletRange.addEventListener('change', () => { if (!outletAllowed()) return; clearTimeout(outletPending); outletSend(); });
+  outletRange.addEventListener('change', () => { if (!outletAllowedNow()) return; clearTimeout(outletPending); outletSend(); });
   if ($('btn-outlet-settings')) $('btn-outlet-settings').addEventListener('click', () => openOutlet());
 
   // Klawiatura numeryczna nad oknem: „wyrasta” z klikniętej wartości (przybliżenie). kind: 'position' | 'time'
@@ -1699,10 +1700,6 @@
     const b = Math.min(100, Math.max(1, Number(value) || 100));       // to, co widać na suwaku
     const real = DIM_FLOOR + (b - 1) * (100 - DIM_FLOOR) / 99;          // 1 → 60 %, 100 → 100 %
     $('dim').style.opacity = AUTH.display ? String((100 - real) / 100) : '0';
-    if ($('brightness-range')) {
-      $('brightness-range').value = b;
-      $('brightness-value').textContent = b + ' %';
-    }
   }
 
   async function sleepScreen() {
