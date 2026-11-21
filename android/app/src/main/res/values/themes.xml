@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bez AndroidX: motyw Material z systemu. Jeden motyw na każdy motyw strony – aplikacja włącza zapamiętany
+         (MainActivity.THEMES), także dla ekranu startowego (setSplashScreenTheme, Android 13+). -->
+    <style name="Theme.BEENest.Base" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/orange</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_bee_foreground</item>
+    </style>
+
+    <!-- Material You – domyślny: tło z palety telefonu (values-v31), jasny / ciemny razem z systemem -->
+    <style name="Theme.BEENest" parent="Theme.BEENest.Base">
+        <item name="android:windowBackground">@color/my_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/my_bg</item>
+        <item name="android:windowLightStatusBar">@bool/my_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/my_light_bars</item>
+    </style>
+
+    <style name="Theme.BEENest.WhitePollen" parent="Theme.BEENest.Base">
+        <item name="android:windowBackground">@color/white_pollen</item>
+        <item name="android:windowSplashScreenBackground">@color/white_pollen</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.BEENest.LightHoney" parent="Theme.BEENest.Base">
+        <item name="android:windowBackground">@color/light_honey</item>
+        <item name="android:windowSplashScreenBackground">@color/light_honey</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.BEENest.NightBlack" parent="Theme.BEENest.Base">
+        <item name="android:windowBackground">@color/night_black</item>
+        <item name="android:windowSplashScreenBackground">@color/night_black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.BEENest.HoneyGrey" parent="Theme.BEENest.Base">
+        <item name="android:windowBackground">@color/honey_grey</item>
+        <item name="android:windowSplashScreenBackground">@color/honey_grey</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

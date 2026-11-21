@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon_background">#FFFFFF</color>
+    <color name="orange">#FF8A00</color>
+    <!-- tła motywów strony (style.css) -->
+    <color name="white_pollen">#FFFFFF</color>
+    <color name="light_honey">#FFF8E7</color>
+    <color name="night_black">#000000</color>
+    <color name="honey_grey">#1A1408</color>
+    <!-- Material You: zapas dla Androida 10–11 (Android 12+: values-v31) -->
+    <color name="my_bg">#FFFBFE</color>
+    <bool name="my_light_bars">true</bool>
+</resources>

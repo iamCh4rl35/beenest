@@ -181,6 +181,15 @@ if [ "$(hostname)" != beenest ]; then
     sed -i "s/^127\.0\.1\.1.*/127.0.1.1\t\tbeenest/" /etc/hosts
     echo "Nazwa komputera: $OLD_HOST -> beenest"
 fi
+# iPad / iPhone rozwiązują beenest.local przez Bonjour (mDNS), nie przez DNS hotspotu, i wybierają adres IPv6
+# (link-local), na którym serwer ula nie słucha – Safari ładował bez końca (2026-11-21). Rozgłaszamy tylko IPv4.
+AVAHI=/etc/avahi/avahi-daemon.conf
+if [ -f "$AVAHI" ]; then
+    backup "$AVAHI"
+    sed -i 's/^#\?use-ipv6=.*/use-ipv6=no/; s/^#\?publish-aaaa-on-ipv4=.*/publish-aaaa-on-ipv4=no/' "$AVAHI"
+    grep -q "^publish-aaaa-on-ipv4=" "$AVAHI" || sed -i 's/^\[publish\]$/[publish]\npublish-aaaa-on-ipv4=no/' "$AVAHI"
+    systemctl restart avahi-daemon
+fi
 # Usługa działa bez sesji graficznej, więc polkit nie pozwalał jej odczytać hasła hotspotu (nmcli -s)
 # – w kodzie QR i w oknie Wi-Fi hasło było puste. NetworkManager wymaga do tego prawa modify.system.
 cat > /etc/polkit-1/rules.d/50-beenest.rules <<EOF

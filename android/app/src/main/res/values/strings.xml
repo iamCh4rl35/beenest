@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BEENest</string>
+    <string name="offline_title">Szukam ula…</string>
+    <string name="offline_text">Połącz telefon z siecią Wi-Fi ula „BEENest Access Web”. Aplikacja ją zapamięta i następnym razem połączy się sama.</string>
+    <string name="offline_text_known">Ula nie ma w zasięgu albo jest wyłączony. Podejdź bliżej i spróbuj ponownie.</string>
+    <string name="connecting">Łączenie z ulem…</string>
+    <string name="retry">Połącz ponownie</string>
+    <string name="wifi_settings">Ustawienia Wi-Fi</string>
+    <string name="demo">Tryb Demo</string>
+</resources>

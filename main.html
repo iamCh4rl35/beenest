@@ -6,6 +6,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#FF8A00">
   <title>Centrala BEENest</title>
+  <!-- Ikona strony i skrót na ekranie głównym: pszczółka z logo. "display": "browser" – skrót otwiera zwykłą kartę
+       przeglądarki. iOS / iPadOS 26 i tak otwiera ikonę jako osobną aplikację z własnymi ciasteczkami – sparowanie
+       przenosi wtedy klucz w adresie startowym (app.py: api_pair_transfer). -->
+  <link rel="icon" href="{{ url_for('static', filename='icons/bee.svg') }}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
+  <!-- Manifest z serwera: dla sparowanego urządzenia adres startowy niesie klucz przeniesienia sparowania (iOS) -->
+  <link rel="manifest" href="{{ url_for('manifest', t=device.transfer) if device.transfer else url_for('manifest') }}">
+  <meta name="apple-mobile-web-app-title" content="BEENest">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <!-- [look] z data/global.conf – nadpisuje wartości z style.css -->
   <style id="conf-look">{{ look_css|safe }}</style>
@@ -14,7 +22,7 @@
 <!-- Motyw wpisuje serwer – bez tego strona rysowała się najpierw biało, a ciemny motyw wchodził dopiero po
      wczytaniu app.js (biały błysk przy starcie wyświetlacza). Pierwsze wejście urządzenia: app.js dobiera motyw z systemu. -->
 <body data-theme="{{ device.settings.theme }}" data-contrast="{{ 'high' if device.settings.highContrast else 'normal' }}"
-      data-device="{{ 'display' if auth.display else 'phone' }}">
+      data-device="{{ 'display' if auth.display else 'phone' }}"{% if app %} data-app="android"{% endif %}>
 
   <header class="topbar">
     <a href="#home" class="logo" aria-label="BEENest – strona główna"><svg viewBox="0 0 1521 261" aria-hidden="true"><use href="{{ url_for('static', filename='logo.svg') }}#logo"></use></svg></a>
@@ -390,11 +398,16 @@
         <div class="door-info">
           <div class="tank-label">Otwarcie wylotka</div>
           <div class="tank-value" id="o-position-label">--</div>
-          <div class="tank-desc">Zasuwę przesuniesz przyciskami poniżej albo ustawisz reguły otwarcia o wybranych godzinach.</div>
+          <div class="tank-desc">Zasuwę przesuniesz suwakiem albo przyciskami poniżej, a w programowaniu czasowym ustawisz otwarcie o wybranych godzinach.</div>
           <div class="door-actions" data-admin>
+            <!-- suwak: pozycja jedzie do serwa na żywo (app.js, sekcja 13) -->
+            <div class="range-box door-range">
+              <input type="range" class="range" id="outlet-range" min="0" max="100" step="1" aria-label="Otwarcie wylotka">
+              <span class="range-value" id="outlet-range-value">--</span>
+            </div>
             <button type="button" class="back-btn" id="btn-outlet-open">Otwórz</button>
             <button type="button" class="back-btn" id="btn-outlet-close">Zablokuj</button>
-            <button type="button" class="back-btn btn-primary" id="btn-outlet-panel">Sterowanie</button>
+            <button type="button" class="back-btn btn-primary" id="btn-outlet-panel">Programowanie czasowe</button>
           </div>
         </div>
         <svg class="door" id="outlet-door" viewBox="0 0 250 100" aria-hidden="true">
@@ -411,6 +424,7 @@
       <!-- Lewa kolumna: Wróć + pionowy dock kategorii (ikona po lewej, tekst od lewej) -->
       <nav class="settings-nav">
         <a href="#home" class="back-btn">← Wróć do panelu</a>
+        <h1 class="settings-title">Ustawienia</h1>
         <div class="camera-dock settings-sidebar vertical" role="tablist" aria-orientation="vertical" aria-label="Kategorie ustawień">
         <button class="camera-dock-btn settings-tab active" aria-selected="true" role="tab" data-target="settings-appearance">
             <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
@@ -428,6 +442,11 @@
       </nav>
 
         <div class="settings-content">
+          <!-- Telefon (≤ 850 px): kategoria otwiera się na całym ekranie jak w iOS; tu powrót do listy (app.js, sekcja 2) -->
+          <div class="settings-detail-head">
+            <button type="button" class="back-btn" id="settings-back">← Ustawienia</button>
+            <h2 class="settings-detail-title" id="settings-detail-title"></h2>
+          </div>
 
           <!-- WYGLĄD -->
           <div id="settings-appearance" class="settings-panel active">
@@ -665,10 +684,10 @@
                   </label>
                 </div>
               </div>
-              <!-- To samo okno co przycisk „Sterowanie” na stronie Stan wylotka (app.js -> openOutlet) -->
+              <!-- To samo okno co przycisk „Programowanie czasowe” na stronie Stan wylotka (app.js -> openOutlet) -->
               <div class="setting-row" data-admin>
                 <div>
-                  <div class="setting-label">Sterowanie wylotkiem</div>
+                  <div class="setting-label">Programowanie czasowe wylotka</div>
                   <div class="setting-desc">Otwarcie na żywo i reguły otwarcia o wybranych godzinach.</div>
                 </div>
                 <div class="setting-control">
@@ -745,11 +764,31 @@
 
           <!-- O APLIKACJI -->
           <div id="settings-about" class="settings-panel">
+            <div class="about-logo logo" role="img" aria-label="BEENest"><svg viewBox="0 0 1521 261" aria-hidden="true"><use href="{{ url_for('static', filename='logo.svg') }}#logo"></use></svg></div>
             <div class="setting-group">
               <div class="setting-group-title">Informacje</div>
               <div class="setting-row" style="align-items:flex-start; flex-direction:column; gap:5px;">
                 <div class="setting-label" style="font-size:18px;">BEENest — Inteligentny Ul</div>
-                <div class="setting-desc">Wersja 1.0.0 (Build 2026.11.06)</div>
+                <div class="setting-desc">Wersja a.0.1 (Build 2026.11.21)</div>
+              </div>
+              <!-- Android w przeglądarce: aplikacja z ula (app.js, sekcja 18; ukryte, gdy nie ma pliku .apk) -->
+              <div class="setting-row" id="apk-row" hidden>
+                <div>
+                  <div class="setting-label">Aplikacja BEENest na Androida</div>
+                  <div class="setting-desc">Pobierz aplikację z ula i zainstaluj ją na telefonie</div>
+                </div>
+                <div class="setting-control">
+                  <a class="back-btn btn-wide" id="btn-apk" download="beenest.apk">Pobierz</a>
+                </div>
+              </div>
+              <div class="setting-row" id="shortcut-row" hidden>
+                <div>
+                  <div class="setting-label">Dodaj skrót na ekran główny</div>
+                  <div class="setting-desc">Utwórz skrót do aplikacji na ekranie głównym swojego urządzenia</div>
+                </div>
+                <div class="setting-control">
+                  <button type="button" class="back-btn btn-wide" id="btn-home-screen">Dodaj</button>
+                </div>
               </div>
               <div class="setting-row">
                 <div>
@@ -885,6 +924,9 @@
         </label>
         <div class="pin-error" id="pair-error" aria-live="polite"></div>
         <button type="submit" class="modal-btn primary" id="pair-submit">Sparuj</button>
+        <!-- Android: pobranie aplikacji z ula; iPhone / iPad: dodanie do ekranu początkowego (app.js, sekcja 0) -->
+        <a class="modal-btn ghost pair-install" id="pair-install" hidden>Zainstaluj aplikację</a>
+        <p class="lead pair-install-help" id="pair-install-help" hidden></p>
       </form>
       <div class="pair-wait" id="pair-wait" hidden>
         <div class="modal-spinner"></div>
@@ -908,6 +950,19 @@
       </div>
       <div class="setup-actions">
         <button type="button" class="modal-btn primary" id="setup-next">Dalej</button>
+      </div>
+    </section>
+    <!-- Karta 2: skrót na ekranie głównym (pomijana, gdy strona jest już otwarta ze skrótu) -->
+    <section class="setup-card setup-done setup-home" id="setup-home" aria-labelledby="setup-home-title">
+      <img class="setup-home-icon" src="{{ url_for('static', filename='icons/bee.svg') }}" alt="">
+      <h2 id="setup-home-title">Zawsze pod ręką</h2>
+      <p class="lead"><span id="setup-home-first">Dodaj ikonę BEENest na ekran główny swojego urządzenia.</span> Ewentualnie, po podłączeniu się do Wi-Fi ula
+        przejdź na stronę <strong>http://beenest.local</strong><br>Dodać skrót możesz zawsze w zakładce <em>O aplikacji</em>
+        w ustawieniach.</p>
+      <div class="setup-home-actions">
+        <a class="modal-btn primary" id="setup-home-apk" download="beenest.apk" hidden>Pobierz aplikację</a>
+        <button type="button" class="modal-btn primary" id="setup-home-add">Dodaj do ekranu głównego</button>
+        <button type="button" class="modal-btn ghost" id="setup-home-later">Może później</button>
       </div>
     </section>
     <section class="setup-card setup-done" aria-labelledby="setup-done-title">

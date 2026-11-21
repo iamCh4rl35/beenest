@@ -131,7 +131,8 @@ SERVER_SETTINGS = {
 # [device <adres IP>] – osobno dla każdego telefonu / komputera / wyświetlacza
 _HL, _RG = {"inside", "outside"}, {"current", "min-24h", "max-24h"}
 DEVICE_SETTINGS = {
-    "theme":             ("white-pollen", {"white-pollen", "light-honey", "night-black", "honey-grey"}),
+    "theme":             ("white-pollen", {"white-pollen", "light-honey", "night-black", "honey-grey",
+                                           "material-you"}),   # material-you: tylko w aplikacji na Androida
     "highContrast":      (False, None),
     "atmoData":          ("temperature", {"temperature", "humidity", "pressure"}),
     "tempHighlight":     ("inside", _HL),
@@ -430,6 +431,8 @@ def _load_conf():
                     "name": clean_name(sec.get("name")) or "Urządzenie",
                     "admin": _BOOL.get(sec.get("admin", "false").strip().lower(), False),
                     "added": sec.get("added", "").strip(),
+                    "transfers": int(sec.get("transfers", "0").strip() or 0)
+                    if sec.get("transfers", "0").strip().isdigit() else 0,
                 }
         outlet = []
         for key, value in (cp["outlet"].items() if cp.has_section("outlet") else ()):
@@ -479,6 +482,8 @@ def _save_conf():
         for did, dev in _conf["paired"].items():
             lines += ["", f"[{PAIRED_PREFIX}{did}]", f"name = {dev['name']}",
                       f"admin = {_fmt(dev['admin'])}", f"added = {dev.get('added', '')}"]
+            if dev.get("transfers"):
+                lines.append(f"transfers = {dev['transfers']}")
         lines += ["", "[look]",
                   "# Stałe dla całej strony (wartości zmiennych CSS). Po zmianie odśwież stronę."]
         for k, (d, desc) in LOOK_SETTINGS.items():
@@ -980,6 +985,8 @@ def update_boot_logo():
     with _logo_lock:
         dev = get_device_settings(DISPLAY_ADDRESSES[0])
         key = f"{dev['theme']}/{'high' if dev['highContrast'] else 'normal'}"
+        if key not in BOOT_LOGO_COLORS:           # np. material-you (tylko aplikacja, nie wyświetlacz)
+            return
         data = os.path.join(ROOT, "data")
         source = os.path.join(ROOT, "pi", "boot-logos", key.replace("/", "-") + ".png")
         try:        # ten sam obraz już jest (porównanie treści – po zmianie logo w repozytorium wchodzi nowe)
@@ -1409,7 +1416,8 @@ def security_state(w):
 
 # Bez parowania dostępne są tylko te widoki (reszta: 401)
 OPEN_ENDPOINTS = {"index", "static", "api_security_state", "api_pair_claim", "api_pair_status",
-                  "connectivity_check"}
+                  "connectivity_check", "manifest", "api_pair_transfer", "api_app_wifi",
+                  "api_pair_adopt"}
 
 
 @app.before_request
@@ -1435,6 +1443,9 @@ _redirected = set()
 @app.before_request
 def guard():
     g.who = who_is_asking()
+    # Zapamiętany telefon pobiera plik .apk – jego aplikacja może potem przejąć to sparowanie (api_pair_adopt)
+    if request.path == "/static/beenest.apk" and g.who.get("remembered"):
+        _apk_downloads[request.remote_addr] = (g.who["id"], time.time())
     if g.who["level"] == UNPAIRED and request.endpoint not in OPEN_ENDPOINTS:
         return jsonify(error="To urządzenie nie jest sparowane z ulem", unpaired=True), 401
 
@@ -1446,9 +1457,52 @@ def guard():
 def index():
     """Serwuje główny plik HTML (SPA z routingiem po #hashtagu)."""
     ip = request.remote_addr
+    is_app = "BEENestApp/" in request.headers.get("User-Agent", "")
+    look = {**get_server_settings(), **get_device_settings(ip)}
+    if look["theme"] == "material-you" and not is_app:       # Material You tylko w aplikacji (app.js robi to samo)
+        look["theme"] = "white-pollen"
     return render_template("main.html", look_css=look_css(), auth=security_state(g.who),
-                           device={"settings": {**get_server_settings(), **get_device_settings(ip)},
-                                   "known": known_device(ip), "network_name": network_name(ip)})
+                           device={"settings": look,
+                                   "known": known_device(ip), "network_name": network_name(ip),
+                                   "transfer": current_transfer_token(g.who), "apk": apk_info()},
+                           app=is_app)
+
+
+# ---- Aplikacja na Androida (android/). Plik .apk leży w static/beenest.apk (kopiuje go tam budowanie).
+APK_PATH = os.path.join(ROOT, "static", "beenest.apk")
+
+
+def apk_info():
+    """{wersja} pliku .apk do pobrania ze strony albo None, gdy go nie ma."""
+    if not os.path.exists(APK_PATH):
+        return None
+    try:
+        with open(os.path.join(ROOT, "android", "app", "build.gradle.kts"), encoding="utf-8") as f:
+            version = re.search(r'versionName\s*=\s*"([^"]+)"', f.read()).group(1)
+    except (OSError, AttributeError):
+        version = ""
+    return {"version": version}
+
+
+@app.route("/api/app/wifi")
+def api_app_wifi():
+    """Nazwa i hasło Wi-Fi ula dla aplikacji – żeby następnym razem połączyła się sama. Tylko z hotspotu:
+    kto o to pyta, ten już jest w tej sieci, więc hasło zna."""
+    if not (request.remote_addr or "").startswith(HOTSPOT_PREFIX):
+        return jsonify(error="Dane Wi-Fi ula są dostępne tylko w jego sieci"), 403
+    wifi, problem = hotspot_wifi()
+    return jsonify(wifi=wifi, error=problem)
+
+
+@app.route("/manifest.webmanifest")
+def manifest():
+    """Manifest strony. Z kluczem przeniesienia (?t=…) adres startowy skrótu go zawiera – patrz api_pair_transfer."""
+    with open(os.path.join(ROOT, "static", "manifest.webmanifest"), encoding="utf-8") as f:
+        data = json.load(f)
+    token = request.args.get("t", "")
+    if transfer_device(token):
+        data["start_url"] = "/?transfer=" + token
+    return Response(json.dumps(data, ensure_ascii=False), mimetype="application/manifest+json")
 
 
 # -------------------------------------------------------------
@@ -1850,6 +1904,84 @@ def api_pair_status():
         session["device"] = req["device"]
         session.permanent = req["remember"]     # niezapamiętane: ciasteczko do zamknięcia przeglądarki
     return jsonify(status="accepted")
+
+
+# ---- Przeniesienie sparowania do ikony na ekranie początkowym (iOS / iPadOS)
+# Ikona dodana do ekranu początkowego otwiera się jako osobna aplikacja z własnymi ciasteczkami, więc sparowanie
+# z Safari by znikało. Sparowane (zapamiętane) urządzenie dostaje klucz: id.licznik.podpis (HMAC sekretem ciasteczek).
+# Klucz trafia do adresu startowego skrótu (manifest i pasek adresu przed dodaniem). Niesparowana przeglądarka,
+# która otworzy adres z kluczem, wymienia go na ciasteczko tego urządzenia; licznik rośnie, więc klucz jest
+# jednorazowy. „Zapomnij urządzenie” usuwa wpis – klucz przestaje działać.
+def _transfer_signature(did, n):
+    return hmac.new(app.secret_key.encode(), f"transfer:{did}:{n}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def current_transfer_token(who):
+    if who.get("display") or not who.get("remembered") or not who.get("id"):
+        return None
+    dev = _load_conf()["paired"].get(who["id"])
+    if not dev:
+        return None
+    n = dev.get("transfers", 0)
+    return f"{who['id']}.{n}.{_transfer_signature(who['id'], n)}"
+
+
+def transfer_device(token):
+    """Id urządzenia, gdy klucz jest ważny; inaczej None. Niczego nie zmienia."""
+    parts = token.split(".") if isinstance(token, str) and len(token) < 200 else []
+    if len(parts) != 3 or not parts[1].isdigit():
+        return None
+    did, n, sig = parts[0], int(parts[1]), parts[2]
+    dev = _load_conf()["paired"].get(did)
+    if not dev or dev.get("transfers", 0) != n or not hmac.compare_digest(sig, _transfer_signature(did, n)):
+        return None
+    return did
+
+
+@app.post("/api/pairing/transfer")
+def api_pair_transfer():
+    """Ikona z ekranu początkowego (bez ciasteczka) zamienia klucz przeniesienia na ciasteczko urządzenia."""
+    if (bad := json_only()):
+        return bad
+    if g.who["level"] != UNPAIRED:
+        return jsonify(ok=True)
+    with _conf_lock:
+        did = transfer_device(body().get("token"))
+        if not did:
+            return jsonify(error="Klucz przeniesienia jest nieważny albo został już użyty"), 403
+        conf = _load_conf()
+        conf["paired"][did]["transfers"] = conf["paired"][did].get("transfers", 0) + 1
+        _save_conf()
+        name = conf["paired"][did]["name"]
+    session["device"] = did
+    session.permanent = True
+    log(f"przeniesiono sparowanie do ikony na ekranie początkowym: {name}")
+    return jsonify(ok=True)
+
+
+# ---- Aplikacja na Androida przejmuje sparowanie przeglądarki (jak ikona na iOS – api_pair_transfer)
+# Aplikacja ma własne ciasteczka. Gdy niesparowana aplikacja (BEENestApp w User-Agent) pyta z tego samego adresu IP,
+# z którego zapamiętane urządzenie pobrało niedawno plik .apk, dostaje ciasteczko tego urządzenia. Jednorazowo,
+# najwyżej APK_ADOPT_TIME po pobraniu; w hotspocie adres trzyma ten sam telefon (dzierżawa DHCP).
+APK_ADOPT_TIME = 60 * 60
+_apk_downloads = {}          # adres IP -> (id urządzenia, czas pobrania)
+
+
+@app.post("/api/pairing/adopt")
+def api_pair_adopt():
+    if (bad := json_only()):
+        return bad
+    if g.who["level"] != UNPAIRED:
+        return jsonify(ok=True)
+    rec = _apk_downloads.get(request.remote_addr)
+    if ("BEENestApp/" not in request.headers.get("User-Agent", "") or not rec
+            or time.time() - rec[1] > APK_ADOPT_TIME or rec[0] not in _load_conf()["paired"]):
+        return jsonify(error="Brak sparowanej przeglądarki do przejęcia"), 404
+    _apk_downloads.pop(request.remote_addr, None)
+    session["device"] = rec[0]
+    session.permanent = True
+    log(f"aplikacja przejęła sparowanie przeglądarki: {_load_conf()['paired'][rec[0]]['name']}")
+    return jsonify(ok=True)
 
 
 @app.post("/api/pairing/decision")

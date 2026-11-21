@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+local.properties
+# Klucz podpisu i jego hasła – NIGDY do gita (kopia zapasowa poza repozytorium)
+keystore.properties
+*.jks
+# Strona trybu demonstracyjnego – generuje ją android/make_demo.py przy budowaniu
+app/src/main/assets/

@@ -9,7 +9,68 @@
   /* ===== 0. NIESPAROWANE URZĄDZENIE: tylko ekran parowania ===== */
   // Stan zabezpieczeń wkleja serwer (app.py -> security_state). Bez parowania reszta API odpowiada 401.
   const AUTH = window.BEENEST_AUTH || { level: 'admin', display: true, no_security: true };
-  if (AUTH.level === 'unpaired') { showPairScreen(); return; }
+
+  /* ===== 0a. APLIKACJA NA ANDROIDA: wygląd z telefonu ===== */
+  // Most window.BeeNestAndroid daje aplikacja (android/app/src/main/kotlin/pl/beenest/app/MainActivity.kt):
+  // kolory Material You, tryb ciemny, wcięcia ekranu (pasek stanu, nawigacja). W przeglądarce APP = null.
+  // Gest cofania i odświeżanie: sekcja 18.
+  const APP = readApp();
+  const UA = navigator.userAgent;
+  const IS_IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  const IS_ANDROID_BROWSER = /Android/.test(UA) && !APP;
+  if (APP) { document.body.dataset.app = 'android'; applyAppLook(APP); }
+
+  // Aplikacja zapamiętuje motyw: ekran startowy, ekran „Szukam ula…” i paski systemowe w tych samych kolorach
+  function reportThemeToApp() {
+    if (!APP || !window.BeeNestAndroid.setTheme) return;
+    const cs = getComputedStyle(document.body);
+    try {
+      window.BeeNestAndroid.setTheme(document.body.dataset.theme || 'material-you', cs.getPropertyValue('--bg').trim(),
+        cs.getPropertyValue('--black').trim(), document.body.dataset.theme === 'material-you' ? !!APP.dark
+          : ['night-black', 'honey-grey'].includes(document.body.dataset.theme), cs.getPropertyValue('--orange').trim());
+    } catch (e) { }
+  }
+
+  function readApp() {
+    try { return window.BeeNestAndroid ? JSON.parse(window.BeeNestAndroid.info()) : null; } catch (e) { return null; }
+  }
+
+  // Palety Androida: odcień 0 = biel, 1000 = czerń (odwrotnie niż tony Material 3). Z nich role kolorów motywu.
+  function applyAppLook(info) {
+    if (!info) return;
+    const root = document.documentElement.style;
+    ['top', 'right', 'bottom', 'left'].forEach((side, i) => root.setProperty('--safe-' + side, (info.insets[i] || 0) + 'px'));
+    document.body.dataset.scheme = info.dark ? 'dark' : 'light';
+    const c = info.colors;
+    if (!c) return;                       // Android 10–11: kolory zapasowe z CSS
+    const t = (p, n) => (c[p] || {})[n];
+    const roles = info.dark ? {
+      surface: t('neutral1', 900), container: t('neutral1', 800), 'on-surface': t('neutral1', 100),
+      'on-surface-variant': t('neutral2', 200), outline: t('neutral2', 700), primary: t('accent1', 200),
+      'primary-strong': t('accent1', 300), 'on-primary': t('accent1', 800), 'primary-container': t('accent1', 700),
+      'secondary-container': t('accent2', 700)
+    } : {
+      surface: t('neutral1', 10), container: t('neutral1', 50), 'on-surface': t('neutral1', 900),
+      'on-surface-variant': t('neutral2', 700), outline: t('neutral2', 200), primary: t('accent1', 600),
+      'primary-strong': t('accent1', 700), 'on-primary': t('accent1', 0), 'primary-container': t('accent1', 100),
+      'secondary-container': t('accent2', 100)
+    };
+    Object.entries(roles).forEach(([k, v]) => { if (v) document.body.style.setProperty('--m3-' + k, v); });
+  }
+
+  if (AUTH.level === 'unpaired') {
+    // Ikona z ekranu początkowego iPhone'a / iPada ma własne ciasteczka: klucz przeniesienia z adresu startowego
+    // zamienia się na ciasteczko tego urządzenia (app.py: api_pair_transfer), potem strona ładuje się od nowa.
+    // Aplikacja na Androida przejmuje sparowanie przeglądarki, z której ten telefon pobrał przed chwilą plik .apk
+    // (app.py: api_pair_adopt) – nie trzeba parować drugi raz.
+    const transfer = new URLSearchParams(location.search).get('transfer');
+    const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(r => { if (!r.ok) throw new Error(); location.replace('/'); });
+    if (transfer) post('/api/pairing/transfer', { token: transfer }).catch(() => { history.replaceState(null, '', '/'); showPairScreen(); });
+    else if (APP) post('/api/pairing/adopt', {}).catch(showPairScreen);
+    else showPairScreen();
+    return;
+  }
 
   function guessDeviceName() {
     const ua = navigator.userAgent;
@@ -26,7 +87,8 @@
   // potem obowiązuje to, co zapisano w global.conf.
   function systemLook() {
     const mq = q => window.matchMedia && window.matchMedia(q).matches;
-    return { theme: mq('(prefers-color-scheme: dark)') ? 'night-black' : 'white-pollen',
+    // Aplikacja na Androida: domyślny motyw Material You (kolory z telefonu). Strona: Biały Pyłek / Nocna Czerń.
+    return { theme: APP ? 'material-you' : mq('(prefers-color-scheme: dark)') ? 'night-black' : 'white-pollen',
       highContrast: mq('(prefers-contrast: more)') };
   }
 
@@ -35,8 +97,29 @@
     const s = dev.known ? (dev.settings || {}) : systemLook();
     document.body.setAttribute('data-theme', s.theme || 'white-pollen');
     document.body.setAttribute('data-contrast', s.highContrast ? 'high' : 'normal');
+    reportThemeToApp();
     document.querySelectorAll('header.topbar, .divider, main').forEach(el => { el.hidden = true; });
     $('pair-screen').hidden = false;
+
+    // „Zainstaluj aplikację”: Android w przeglądarce – plik .apk z ula; iPhone / iPad – ikona na ekranie początkowym
+    // (ikona ma własne ciasteczka, więc sparuje się sama po otwarciu)
+    const install = $('pair-install'), help = $('pair-install-help');
+    if (IS_ANDROID_BROWSER && dev.apk) {
+      install.hidden = false;
+      install.href = '/static/beenest.apk';
+      install.setAttribute('download', 'beenest.apk');
+      install.addEventListener('click', () => {
+        help.textContent = 'Po pobraniu otwórz plik beenest.apk. Android zapyta o zgodę na instalowanie aplikacji z przeglądarki – zezwól i stuknij Zainstaluj.';
+        help.hidden = false;
+      });
+    } else if (IS_IOS && !navigator.standalone) {
+      install.hidden = false;
+      install.setAttribute('role', 'button');
+      install.addEventListener('click', () => {
+        help.textContent = 'Stuknij przycisk Udostępnij (kwadrat ze strzałką w górę), wybierz Do ekranu początkowego, a potem Dodaj. Otwórz ikonę z pszczółką i sparuj ją z ulem.';
+        help.hidden = false;
+      });
+    }
 
     // Kod QR z wyświetlacza otwiera adres .../#pair=<kod> – wtedy nie trzeba przepisywać cyfr.
     const m = /pair=([\w-]+)/.exec(location.hash);
@@ -156,10 +239,14 @@
   // Zapis (17. INIT) zakłada sekcję, więc później obowiązuje już wybór z Ustawień.
   const firstVisit = !device.known && !AUTH.display;
   if (firstVisit) Object.assign(settings, systemLook());
+  // Material You jest tylko w aplikacji. Ten sam telefon w Chrome ma te same ustawienia (według adresu IP) – strona
+  // pokazuje wtedy Biały Pyłek, ale nie zapisuje go (aplikacja zostaje przy Material You).
+  if (!APP && settings.theme === 'material-you') settings.theme = 'white-pollen';
 
   function applyTheme() {
     document.body.setAttribute('data-theme', settings.theme);
     document.body.setAttribute('data-contrast', settings.highContrast ? 'high' : 'normal');
+    reportThemeToApp();
   }
 
   function applySettingsToUI() {
@@ -268,8 +355,32 @@
       document.querySelectorAll('.settings-panel').forEach(p => p.classList.remove('active'));
       const target = $(tab.getAttribute('data-target'));
       if (target) target.classList.add('active');
+      if (settingsPhone()) openSettingsDetail(tab.textContent.trim());
     });
   });
+
+  // Telefon: najpierw lista kategorii na całym ekranie, potem wybrana kategoria wjeżdża od prawej (jak w iOS).
+  // W przeglądarce wpis w historii – systemowe „wstecz” wraca do listy; w aplikacji robi to gest (sekcja 18).
+  function settingsPhone() { return window.matchMedia('(max-width: 850px)').matches; }
+  const settingsBox = document.querySelector('.settings-container');
+  function openSettingsDetail(title) {
+    $('settings-detail-title').textContent = title;
+    document.querySelector('.settings-content').scrollTop = 0;
+    settingsBox.classList.add('is-detail');
+    if (!APP && !(history.state && history.state.settingsDetail)) history.pushState({ settingsDetail: true }, '');
+  }
+  function closeSettingsDetail(instant) {
+    if (!settingsBox.classList.contains('is-detail')) return;
+    settingsBox.classList.toggle('is-instant', !!instant);
+    settingsBox.classList.remove('is-detail');
+    if (instant) requestAnimationFrame(() => requestAnimationFrame(() => settingsBox.classList.remove('is-instant')));
+  }
+  $('settings-back').addEventListener('click', () => {
+    if (history.state && history.state.settingsDetail) history.back();      // popstate zamknie kategorię
+    else closeSettingsDetail();
+  });
+  window.addEventListener('popstate', () => closeSettingsDetail());
+  window.addEventListener('hashchange', () => { if (location.hash !== '#settings') closeSettingsDetail(true); });
 
   /* ===== 2a. DOCK (przełącznik kamer i kategorie ustawień): płynny wskaźnik aktywnej pozycji ===== */
   // Wygląd i czas animacji: style.css -> .dock-indicator oraz --anim-duration / --anim-ease na górze pliku.
@@ -1030,7 +1141,13 @@
       $('outlet-door').classList.toggle('is-unknown', !isNum(state.o_position));
     }
     if ($('o-position-label')) $('o-position-label').textContent = withUnit('o_position', '%');
+    const range = $('outlet-range');
+    if (range && !(range.matches(':active') && outletAllowedNow())) {
+      range.value = isNum(state.o_position) ? Math.round(state.o_position) : 0;
+      $('outlet-range-value').textContent = isNum(state.o_position) ? range.value + ' %' : '--';
+    }
   }
+  function outletAllowedNow() { try { return sec.no_security || isAdmin(); } catch (e) { return false; } }   // sec: sekcja 15
 
   // Kafelek "Samopoczucie": ustawienie "Dane panelu samopoczucia".
   function renderWellbeing() {
@@ -1254,6 +1371,8 @@
     ['night-black', 'Nocna Czerń', '#000000', '#FF8A00'],
     ['honey-grey', 'Miodna Szarość', '#1A1408', '#FFB800']
   ];
+  // Tylko aplikacja na Androida: ostatni motyw = Material You (kolory z telefonu)
+  if (APP) THEMES.push(['material-you', 'Material You', 'var(--m3-surface, #FFFBFE)', 'var(--m3-primary, #6750A4)']);
 
   $('tile-pair').addEventListener('click', () => $('btn-pair').click());
 
@@ -1320,7 +1439,11 @@
     }
     const themes = document.createElement('div');
     themes.className = 'theme-chips';
-    const paintThemes = () => themes.querySelectorAll('.theme-chip').forEach(c => c.classList.toggle('active', c.dataset.value === settings.theme));
+    let contrastRow = null;      // przy Material You wysoki kontrast jest ukryty (kolory daje telefon)
+    const paintThemes = () => {
+      themes.querySelectorAll('.theme-chip').forEach(c => c.classList.toggle('active', c.dataset.value === settings.theme));
+      if (contrastRow) contrastRow.hidden = settings.theme === 'material-you';
+    };
     THEMES.forEach(([value, label, bg, accent]) => {
       const c = document.createElement('button');
       c.type = 'button';
@@ -1339,7 +1462,9 @@
     toggle.innerHTML = '<input type="checkbox" aria-label="Wysoki kontrast"><span class="slider"></span>';
     toggle.firstChild.checked = !!settings.highContrast;
     toggle.firstChild.addEventListener('change', e => { onSettingChange('highContrast', e.target.checked); applySettingsToUI(); });
-    box.appendChild(quickRow('Wysoki kontrast', toggle));
+    contrastRow = quickRow('Wysoki kontrast', toggle);
+    box.appendChild(contrastRow);
+    paintThemes();
     if (withLink) {
       const link = document.createElement('button');
       link.type = 'button';
@@ -1411,7 +1536,7 @@
   }
   $('btn-saving').addEventListener('click', openSaving);
 
-  /* ===== 13. WYLOTEK: przyciski, okno „Sterowanie wylotkiem” (suwak na żywo + reguły o godzinie) ===== */
+  /* ===== 13. WYLOTEK: suwak i przyciski na stronie, okno „Programowanie czasowe wylotka” (reguły o godzinie) ===== */
   // Serwer: POST /api/outlet {pozycja}, GET/POST /api/outlet/rules (app.py). Uprawnienia: data-admin w main.html.
   const OUTLET_SEND_EVERY = 150;     // ms – suwak wysyła pozycję najwyżej tak często (serwo i tak jedzie płynnie)
 
@@ -1425,6 +1550,21 @@
   $('btn-outlet-open').addEventListener('click', () => moveOutlet(100));
   $('btn-outlet-close').addEventListener('click', () => moveOutlet(0));
   $('btn-outlet-panel').addEventListener('click', () => openOutlet());
+
+  // Suwak na stronie Stan wylotka: pozycja jedzie do serwa w trakcie przesuwania (co OUTLET_SEND_EVERY ms) i na koniec.
+  // Bez uprawnień administratora suwak wraca na miejsce, a puszczenie go pokazuje okno uprawnień (bramka data-admin).
+  const outletRange = $('outlet-range');
+  let outletLastSent = 0, outletPending = null;
+  const outletSend = () => { outletLastSent = Date.now(); outletPending = null; moveOutlet(+outletRange.value); };
+  const outletAllowed = () => sec.no_security || isAdmin();
+  outletRange.addEventListener('input', () => {
+    if (!outletAllowed()) { renderOutlet(); return; }
+    $('outlet-range-value').textContent = outletRange.value + ' %';
+    clearTimeout(outletPending);
+    const wait = OUTLET_SEND_EVERY - (Date.now() - outletLastSent);
+    if (wait <= 0) outletSend(); else outletPending = setTimeout(outletSend, wait);
+  });
+  outletRange.addEventListener('change', () => { if (!outletAllowed()) return; clearTimeout(outletPending); outletSend(); });
   if ($('btn-outlet-settings')) $('btn-outlet-settings').addEventListener('click', () => openOutlet());
 
   // Klawiatura numeryczna nad oknem: „wyrasta” z klikniętej wartości (przybliżenie). kind: 'position' | 'time'
@@ -1490,23 +1630,6 @@
   async function openOutlet() {
     const box = document.createElement('div');
     box.className = 'quick';
-    // Suwak: pozycja jedzie do serwa w trakcie przesuwania (co OUTLET_SEND_EVERY ms) i na koniec
-    const wrap = document.createElement('div');
-    wrap.className = 'range-box';
-    wrap.innerHTML = '<input type="range" class="range" min="0" max="100" step="1" aria-label="Otwarcie wylotka"><span class="range-value"></span>';
-    const range = wrap.querySelector('input'), out = wrap.querySelector('span');
-    range.value = isNum(state.o_position) ? Math.round(state.o_position) : 0;
-    out.textContent = range.value + ' %';
-    let lastSent = 0, pending = null;
-    const send = () => { lastSent = Date.now(); pending = null; moveOutlet(+range.value); };
-    range.addEventListener('input', () => {
-      out.textContent = range.value + ' %';
-      clearTimeout(pending);
-      const wait = OUTLET_SEND_EVERY - (Date.now() - lastSent);
-      if (wait <= 0) send(); else pending = setTimeout(send, wait);
-    });
-    range.addEventListener('change', () => { clearTimeout(pending); send(); });
-    box.appendChild(quickRow('Otwarcie wylotka', wrap));
 
     // Reguły: „Ustaw na x % o GG:MM” – zapis na serwerze po każdej zmianie
     let rules = [], max = 6;
@@ -1560,8 +1683,7 @@
       .catch(e => { err.textContent = e.message; });
     paintRules();
 
-    await openSheet({ title: 'Sterowanie wylotkiem', desc: 'Otwarcie na żywo i reguły otwarcia o wybranych godzinach.', content: box });
-    clearTimeout(pending);
+    await openSheet({ title: 'Programowanie czasowe wylotka', desc: 'Reguły otwarcia wylotka o wybranych godzinach.', content: box });
   }
 
   /* ===== 14. EKRAN PRZY ULU: jasność i uśpienie (animacja jak gaszenie starego telewizora) ===== */
@@ -2301,8 +2423,53 @@
   setInterval(refreshSecurity, AUTH.display ? 1000 : 2000);
 
   /* ===== 16. SZYBKI KONFIGURATOR po sparowaniu (karty przesuwane jak przy konfiguracji iPhone'a) ===== */
+  // Skrót na ekranie głównym (karta 2 konfiguratora i O aplikacji). Ul działa na http, a przeglądarki pozwalają
+  // stronie samej zaproponować instalację (beforeinstallprompt) tylko na https – zwykle więc okno mówi, gdzie stuknąć.
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+  const openedFromHomeScreen = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+  async function addToHomeScreen() {
+    if (installPrompt) {
+      const p = installPrompt;
+      installPrompt = null;
+      p.prompt();
+      try { await p.userChoice; } catch (e) { }
+      return;
+    }
+    const ua = navigator.userAgent;
+    const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);   // iPad udaje Maca
+    let text;
+    if (openedFromHomeScreen()) text = 'Ta strona jest już otwarta ze skrótu na ekranie głównym.';
+    else if (ios) {
+      // Klucz przeniesienia w pasku adresu – na wypadek gdyby iOS wziął do ikony bieżący adres, a nie ten z manifestu
+      const t = (window.BEENEST_DEVICE || {}).transfer;
+      if (t) history.replaceState(null, '', '/?transfer=' + encodeURIComponent(t) + location.hash);
+      text = 'Stuknij przycisk *Udostępnij* (kwadrat ze strzałką w górę), wybierz *Do ekranu początkowego*,'
+      + ' a potem *Dodaj*.\nNa ekranie pojawi się pszczółka BEENest.';
+    } else if (/Android/.test(ua)) text = 'Stuknij menu ⋮ w prawym górnym rogu przeglądarki, wybierz'
+      + ' *Dodaj do ekranu głównego*, a potem *Utwórz skrót*.\nNa ekranie pojawi się pszczółka BEENest.';
+    else text = 'Otwórz menu przeglądarki i wybierz *Zainstaluj stronę jako aplikację* albo *Utwórz skrót*.'
+      + '\nMożesz też przeciągnąć adres z paska przeglądarki na pulpit.';
+    await noticeDialog({ icon: 'phone', title: 'Dodaj do ekranu głównego', text });
+  }
+  $('btn-home-screen').addEventListener('click', addToHomeScreen);
+
+  // Plik .apk z ula: O aplikacji (Android w przeglądarce) i konfigurator
+  function apkHelp() {
+    setTimeout(() => noticeDialog({ icon: 'phone', title: 'Instalacja aplikacji',
+      text: 'Po pobraniu otwórz plik *beenest.apk*. Android zapyta o zgodę na instalowanie aplikacji z przeglądarki – zezwól i stuknij *Zainstaluj*.' }), 300);
+  }
+  // Android w przeglądarce: TYLKO aplikacja; skrót – pozostałe telefony (w aplikacji i na wyświetlaczu żadne)
+  const offerApk = IS_ANDROID_BROWSER && !!device.apk;
+  $('apk-row').hidden = !offerApk;
+  $('shortcut-row').hidden = offerApk || !!APP || AUTH.display;
+  $('btn-apk').href = '/static/beenest.apk';
+  $('btn-apk').addEventListener('click', apkHelp);
+
   // Karta 1 to prawdziwa zakładka Wygląd, przeniesiona na chwilę z Ustawień (te same pola i ten sam zapis),
-  // karta 2 potwierdza. Wygląd przesuwania: style.css -> .setup-card.
+  // karta 2 proponuje skrót na ekranie głównym (pomijana, gdy strona już jest otwarta ze skrótu), karta 3 potwierdza.
+  // Wygląd przesuwania: style.css -> .setup-card.
   function openSetup() {
     const setup = $('setup'), panel = $('settings-appearance');
     const home = panel.parentNode, after = panel.nextSibling, wasActive = panel.classList.contains('active');
@@ -2318,11 +2485,26 @@
     });
     show(0);
     setup.hidden = false;
-    $('setup-next').onclick = () => {
-      closeDropdown();
-      show(1);
+    const showDone = () => {
+      show(2);
       $('setup-finish').focus({ preventScroll: true });
     };
+    const apk = IS_ANDROID_BROWSER && device.apk;
+    $('setup-home-apk').hidden = !apk;
+    $('setup-home-add').hidden = !!apk;
+    if (apk) {
+      $('setup-home-apk').href = '/static/beenest.apk';
+      $('setup-home-first').textContent = 'Zainstaluj aplikację BEENest na swoim telefonie.';
+      $('setup-home-apk').onclick = () => { apkHelp(); showDone(); };
+    }
+    $('setup-next').onclick = () => {
+      closeDropdown();
+      if (openedFromHomeScreen() || APP) { showDone(); return; }
+      show(1);
+      (apk ? $('setup-home-apk') : $('setup-home-add')).focus({ preventScroll: true });
+    };
+    $('setup-home-add').onclick = async () => { await addToHomeScreen(); showDone(); };
+    $('setup-home-later').onclick = showDone;
     $('setup-finish').onclick = () => {
       let done = false;
       const finish = () => {
@@ -2348,4 +2530,66 @@
   let setupWanted = false;
   try { setupWanted = sessionStorage.getItem('beenest-setup') === '1'; sessionStorage.removeItem('beenest-setup'); } catch (e) { }
   if (setupWanted && !AUTH.display) openSetup();
+
+  /* ===== 18. APLIKACJA NA ANDROIDA: gest cofania i odświeżanie wyglądu ===== */
+  // Aplikacja pyta stronę, czy ma co cofnąć (setCanGoBack); jeśli nie – gest obsługuje system (wyjście z aplikacji).
+  // Kolejność jak Escape: klawiatura numeryczna, PIN, okno, lista rozwijana, panel boczny, kamera, podstrona.
+  if (APP) {
+    const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    const backAction = () => {
+      const numpadLayer = document.querySelector('.numpad-layer');
+      if (numpadLayer) return { el: numpadLayer.querySelector('.numpad'), run: () => numpadLayer.querySelector('[data-key="cancel"]').click() };
+      if ($('pin-modal').classList.contains('open')) return { el: $('pin-modal').querySelector('.modal-card'), run: escape };
+      if ($('modal').classList.contains('open')) return { el: $('modal-card'), run: escape };
+      const menu = document.querySelector('.dd-menu.open');
+      if (menu) return { el: menu, run: escape };
+      const side = document.querySelector('.side-panel.open');
+      if (side) return { el: side.querySelector('.side-card'), run: escape };
+      if (!$('setup').hidden) return null;
+      if (document.querySelector('.cam-max')) return { el: null, run: escape };
+      if (settingsBox.classList.contains('is-detail')) return { el: document.querySelector('.settings-content'), run: () => closeSettingsDetail() };
+      if ((location.hash || '#home') !== '#home') return { el: document.querySelector('.page.active'), run: () => { location.hash = '#home'; } };
+      return null;
+    };
+
+    let sent = null, queued = false;
+    const syncBack = () => {
+      queued = false;
+      const can = !!backAction();
+      if (can !== sent) { sent = can; try { window.BeeNestAndroid.setCanGoBack(can); } catch (e) { } }
+    };
+    const queueSync = () => { if (!queued) { queued = true; requestAnimationFrame(syncBack); } };
+    new MutationObserver(queueSync).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+    window.addEventListener('hashchange', queueSync);
+    syncBack();
+
+    // Przewidujące cofanie (Android 14+): element przesuwa się od krawędzi gestu i lekko maleje
+    let gesture = null;
+    const resetEl = (el, animate) => {
+      if (!el) return;
+      el.style.transition = animate ? 'transform .25s var(--anim-ease)' : '';
+      el.style.transform = '';
+      if (animate) setTimeout(() => { el.style.transition = ''; }, 300);
+    };
+    window.BeeNestApp = {
+      backStart(dir) {
+        const a = backAction();
+        gesture = { dir, el: a && a.el };
+        if (gesture.el) { gesture.el.style.transition = 'none'; gesture.el.style.transformOrigin = dir > 0 ? '100% 50%' : '0 50%'; }
+      },
+      backProgress(p) {
+        if (gesture && gesture.el) gesture.el.style.transform = 'translateX(' + (gesture.dir * p * 32) + 'px) scale(' + (1 - p * 0.1) + ')';
+      },
+      backCancel() { if (gesture) resetEl(gesture.el, true); gesture = null; },
+      backInvoke() {
+        if (gesture) resetEl(gesture.el, false);
+        gesture = null;
+        const a = backAction();
+        if (a) a.run();
+        queueSync();
+      },
+      // Zmiana trybu ciemnego, kolorów telefonu albo wcięć ekranu
+      update() { const info = readApp(); if (info) APP.dark = info.dark; applyAppLook(info); reportThemeToApp(); }
+    };
+  }
 })();
