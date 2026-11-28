@@ -66,6 +66,21 @@
     out.f_last = Math.floor(now / 86400) * 86400 - 3600 * 5;
     out.o_position = saved.outlet;
     out.o_status = outletStatus(saved.outlet);
+    // akumulator i panel (battery_detector_driver.py) w rytmie dnia: rano ładowanie główne, w południe absorpcja,
+    // po południu podtrzymanie (100 %), od wieczora do rana rozładowanie przez ul (100 → 70 %)
+    const h = hour + new Date().getMinutes() / 60;
+    const sun = Math.max(0, Math.sin((h - 6) / 12 * Math.PI));
+    const night = ((h - 18) % 24 + 24) % 24;            // godziny od 18:00
+    const percent = h >= 6 && h < 12 ? 70 + 26 * (h - 6) / 6 : h >= 12 && h < 14 ? 96 + 2 * (h - 12) : h >= 14 && h < 18 ? 100
+      : 100 - 30 * night / 12;
+    out.b_state = h >= 6 && h < 12 ? 3 : h >= 12 && h < 14 ? 4 : h >= 14 && h < 18 ? 5 : 0;
+    out.b_panel = Math.round(24 * sun * 10) / 10;
+    out.b_panel_percent = out.b_panel / 30 * 100;
+    out.b_error = 0;
+    out.b_percent = Math.round(percent);
+    out.b_voltage = { 3: 13.2 + 1.2 * (h - 6) / 6, 4: 14.4, 5: 13.8 }[out.b_state] || 11.8 + percent / 100 * 1.05;
+    out.b_current = 0.42 + 0.05 * (noise(Math.floor(now / 5)) + 0.5);
+    out.b_updated = Math.floor(now);
     out.w_status = wellbeing(out.w_frequency, out.w_sound);
     out.w_updated = Math.floor(now);
     out.m_status = 'Offline';

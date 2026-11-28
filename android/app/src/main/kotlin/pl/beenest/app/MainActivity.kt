@@ -379,9 +379,10 @@ class MainActivity : Activity() {
     }
 
     /** Strona zmieniła motyw: zapamiętaj (ekran startowy następnym razem w tych kolorach) i przemaluj od razu. */
-    private fun onThemeFromPage(theme: String, bg: String, fg: String, dark: Boolean, accent: String?) {
+    private fun onThemeFromPage(theme: String, bg: String, fg: String, dark: Boolean, accent: String?, highContrast: Boolean?) {
         val color = { s: String? -> s?.let { runCatching { Color.parseColor(it.trim()) }.getOrNull() } }
         prefs.edit().putString("theme", theme).putBoolean("dark", dark).apply {
+            highContrast?.let { putBoolean("highContrast", it) }
             color(bg)?.let { putInt("bg", it) } ?: remove("bg")
             color(fg)?.let { putInt("fg", it) } ?: remove("fg")
             color(accent)?.let { putInt("accent", it) } ?: remove("accent")
@@ -466,6 +467,11 @@ class MainActivity : Activity() {
             put("dark", isDark())
             put("colors", dynamicColors() ?: JSONObject.NULL)
             put("insets", org.json.JSONArray(insets.toList()))
+            // Motyw wspólny dla ula i trybu demonstracyjnego – ostatni wybór ze strony (setTheme)
+            if (prefs.contains("theme")) put("look", JSONObject().apply {
+                put("theme", prefs.getString("theme", "material-you"))
+                put("highContrast", prefs.getBoolean("highContrast", false))
+            })
         }.toString()
 
         @JavascriptInterface
@@ -473,13 +479,17 @@ class MainActivity : Activity() {
 
         /** Motyw strony: nazwa, tło, tekst i akcent (#RRGGBB) oraz czy jest ciemny. */
         @JavascriptInterface
+        fun setTheme(theme: String, bg: String, fg: String, dark: Boolean, accent: String, highContrast: Boolean) =
+            runOnUiThread { onThemeFromPage(theme, bg, fg, dark, accent, highContrast) }
+
+        @JavascriptInterface
         fun setTheme(theme: String, bg: String, fg: String, dark: Boolean, accent: String) =
-            runOnUiThread { onThemeFromPage(theme, bg, fg, dark, accent) }
+            runOnUiThread { onThemeFromPage(theme, bg, fg, dark, accent, null) }
 
         /** Starsza strona (bez akcentu). */
         @JavascriptInterface
         fun setTheme(theme: String, bg: String, fg: String, dark: Boolean) =
-            runOnUiThread { onThemeFromPage(theme, bg, fg, dark, null) }
+            runOnUiThread { onThemeFromPage(theme, bg, fg, dark, null, null) }
 
         @JavascriptInterface
         fun openUrl(url: String) = runOnUiThread { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
