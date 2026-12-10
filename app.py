@@ -466,6 +466,8 @@ def _load_conf():
         storage = _clean_section(SERVER_SETTINGS, dict(cp["storage"]), "storage") if cp.has_section("storage") else {}
         admin = {k: v.strip() for k, v in cp["admin"].items()
                  if k in ("pin", "key") and v.strip()} if cp.has_section("admin") else {}
+        if cp.has_section("admin") and _BOOL.get(cp["admin"].get("public", "").strip().lower()):
+            admin["public"] = "true"                          # Tryb Jawny (public_mode)
         paired = {}
         for name in cp.sections():
             if name.startswith(PAIRED_PREFIX):
@@ -514,8 +516,10 @@ def _save_conf():
         a = _conf["admin"]
         lines += ["", "[admin]",
                   "# Tylko skróty (hash), nigdy same wartości. PIN (6 cyfr) ustawisz w konsoli: python3 app.py --set-pin",
-                  "# key = skrót sekretu z pliku beenest.key na pendrivie (Klucz). Usunięcie linijki = brak PIN-u / Klucza."]
-        lines += [f"{k} = {a[k]}" for k in ("pin", "key") if a.get(k)]
+                  "# key = skrót sekretu z pliku beenest.key na pendrivie (Klucz). Usunięcie linijki = brak PIN-u / Klucza.",
+                  "# public = true: Tryb Jawny – każdy w Wi-Fi ula otwiera panel jako gość, bez parowania (włączanie: 10 szybkich",
+                  "# stuknięć w numer wersji w O aplikacji na wyświetlaczu). Usunięcie linijki = tryb wyłączony."]
+        lines += [f"{k} = {a[k]}" for k in ("pin", "key", "public") if a.get(k)]
         lines += ["", "[outlet]",
                   f"# Reguły otwarcia wylotka (najwyżej {OUTLET_MAX_RULES}): ruleN = GG:MM procent (0 = zablokowany,",
                   "# 100 = otwarty). O tej godzinie ul ustawia wylotek. Ustawisz je też w panelu: Stan wylotka → Sterowanie."]
@@ -1290,7 +1294,26 @@ def who_is_asking():
                 return {"level": ADMIN if tmp["admin"] else USER, "display": False, "via": "phone",
                         "id": did, "name": tmp["name"], "remembered": False}
             _sec["temp"].pop(did, None)
+    # Tryb Jawny: niesparowane urządzenie z Wi-Fi ula jest gościem (poziom użytkownika, bez opcji administratora).
+    # Gość dostaje ciasteczko sesyjne – po wyłączeniu trybu zachowuje dostęp do zamknięcia przeglądarki.
+    if session.get("guest"):
+        return dict(GUEST)
+    if (public_mode() and (request.remote_addr or "").startswith(HOTSPOT_PREFIX)
+            and request.endpoint not in ("connectivity_check", "static")):     # testy łączności systemu bez ciasteczka
+        session.pop("device", None)
+        session["guest"] = True
+        session.permanent = False
+        log(f"gość w Trybie Jawnym: {request.remote_addr} ({device_label(request)})")
+        return dict(GUEST)
     return {"level": UNPAIRED, "display": False, "via": None, "id": None}
+
+
+GUEST = {"level": USER, "display": False, "via": "guest", "id": None, "name": "Gość", "remembered": False}
+
+
+def public_mode():
+    """Tryb Jawny włączony (global.conf [admin] public; przetrwa ponowne uruchomienie)."""
+    return _load_conf()["admin"].get("public") == "true"
 
 
 def need(admin=True, display=False, phone=False):
@@ -1561,11 +1584,12 @@ def security_state(w):
             usb=[{"name": x["name"], "size": x["size"], "key": x["key"]} for x in _usb["sticks"]],
             duplicating=bool(dup and now < dup["until"]),
             sleep_request=_screen["requests"],          # zmiana licznika = telefon kazał zgasić ekran
+            public=public_mode(),                        # Tryb Jawny: parowanie = tylko Wi-Fi i adres strony
         )
     else:
         s["device"] = {"name": w.get("name"), "remembered": w.get("remembered", False)}
         if w["level"] == ADMIN:               # telefon administratora też może parować nowe urządzenia
-            s.update(pairing)
+            s.update(pairing, public=public_mode())
     return s
 
 
@@ -1621,7 +1645,7 @@ def index():
                                    "known": known_device(ip), "network_name": network_name(ip),
                                    "transfer": current_transfer_token(g.who), "apk": apk_info(),
                                    # adres ula w Tailscale – aplikacja zapamiętuje go na wyjście poza Wi-Fi ula
-                                   "remote": tailscale_remote() if g.who["level"] != UNPAIRED else None},
+                                   "remote": tailscale_remote() if g.who["level"] != UNPAIRED and g.who["via"] != "guest" else None},
                            app=is_app)
 
 
@@ -1936,6 +1960,17 @@ def api_lock_panel():
     return jsonify(ok=True)
 
 
+@app.post("/api/security/public")
+def api_public_mode():
+    """Tryb Jawny – tylko wyświetlacz z uprawnieniami (PIN albo Klucz). {"on": true | false}"""
+    if (bad := json_only() or need(display=True)):
+        return bad
+    on = body().get("on") is True
+    set_admin_secret("public", "true" if on else None)
+    log("Tryb Jawny " + ("włączony" if on else "wyłączony"))
+    return jsonify(ok=True, public=on)
+
+
 @app.post("/api/security/lift-lockout")
 def api_lift_lockout():
     """Telefon administratora (albo wyświetlacz z Kluczem) zdejmuje blokadę po błędnych PIN-ach."""
@@ -1970,7 +2005,7 @@ def api_pair_wifi():
     if (bad := need()):
         return bad
     wifi, problem = hotspot_wifi()
-    return jsonify(wifi=wifi, error=problem)
+    return jsonify(wifi=wifi, error=problem, address=pairing_address() + "/")
 
 
 @app.post("/api/pairing/code")

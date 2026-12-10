@@ -847,12 +847,13 @@
 
           <!-- O APLIKACJI -->
           <div id="settings-about" class="settings-panel">
-            <div class="about-logo logo" role="img" aria-label="BEENest"><svg viewBox="0 0 1521 261" aria-hidden="true"><use href="{{ url_for('static', filename='logo.svg') }}#logo"></use></svg></div>
+            <!-- id="about-logo": 10 szybkich stuknięć w logo = Tryb Jawny (tylko wyświetlacz, app.js, 15c') -->
+            <div class="about-logo logo" id="about-logo" role="img" aria-label="BEENest"><svg viewBox="0 0 1521 261" aria-hidden="true"><use href="{{ url_for('static', filename='logo.svg') }}#logo"></use></svg></div>
             <div class="setting-group">
               <div class="setting-group-title">Informacje</div>
               <div class="setting-row" style="align-items:flex-start; flex-direction:column; gap:5px;">
                 <div class="setting-label" style="font-size:18px;">BEENest — Inteligentny Ul</div>
-                <div class="setting-desc">Wersja 1.1.5 (Build 2026.12.10)</div>
+                <div class="setting-desc">Wersja 1.2.0 (Build 2026.12.10)</div>
               </div>
               <!-- Android w przeglądarce: aplikacja z ula (app.js, sekcja 18; ukryte, gdy nie ma pliku .apk) -->
               <div class="setting-row" id="apk-row" hidden>

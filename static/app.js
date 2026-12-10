@@ -2157,7 +2157,8 @@
     return !!pin;
   }
 
-  /* --- 15c. Opcje administratora: na wyświetlaczu klik prosi o PIN, na telefonie użytkownika – okno o braku uprawnień --- */
+  /* --- 15c. Opcje administratora: na wyświetlaczu klik prosi o PIN, na telefonie bez uprawnień (także gość
+     w Trybie Jawnym) – dymek na dole --- */
   document.addEventListener('click', e => {
     const gate = e.target.closest('[data-admin]');
     if (!gate || isAdmin() || sec.no_security) return;
@@ -2169,12 +2170,31 @@
     if (sec.display) {
       unlockPanel('Ta opcja wymaga uprawnień administratora.').then(ok => { if (ok) ctrl.click(); });
     } else {
-      noticeDialog({
-        icon: 'lock', title: 'Brak uprawnień',
-        text: 'Ta opcja wymaga urządzenia z uprawnieniami administratora.\nUprawnienia nadaje administrator: Ustawienia → Działanie → Urządzenia.'
-      });
+      showPopup('Brak uprawnień administratorskich!', 3000, false);
     }
   }, true);
+
+  /* --- 15c'. Tryb Jawny: ukryty przełącznik – 10 szybkich stuknięć w logo BEENest na górze O aplikacji, tylko na wyświetlaczu.
+     Bez podpowiedzi i bez znacznika; stan widać tylko w dymku po przełączeniu. Bez uprawnień najpierw PIN.
+     Włączony: każdy w Wi-Fi ula otwiera panel jako gość (app.py: who_is_asking, public_mode). --- */
+  const PUBLIC_TAPS = 10, PUBLIC_TAP_GAP = 1000;     // stuknięć / ms – dłuższa przerwa liczy od nowa
+  let publicTaps = 0, publicLastTap = 0;
+  if ($('about-logo')) $('about-logo').addEventListener('click', async () => {
+    if (!sec.display || sec.no_security) return;
+    const now = Date.now();
+    publicTaps = now - publicLastTap > PUBLIC_TAP_GAP ? 1 : publicTaps + 1;
+    publicLastTap = now;
+    if (publicTaps < PUBLIC_TAPS) return;
+    publicTaps = 0;
+    if (!isAdmin() && !await unlockPanel('Ta opcja wymaga uprawnień administratora.')) return;
+    const on = !sec.public;
+    try {
+      await postJSON('/api/security/public', { on });
+      await refreshSecurity();
+      showPopup(on ? 'Tryb Jawny włączony: każdy w Wi-Fi ula otworzy panel jako gość.'
+        : 'Tryb Jawny wyłączony: goście stracą dostęp po zamknięciu przeglądarki.', 6000, false);
+    } catch (e) { showPopup('Nie udało się: ' + e.message, 6000, false); }
+  });
 
   /* --- 15d. Blokada po 5 błędnych PIN-ach: licznik MM:SS:setne --- */
   let lockoutEnd = 0, lockoutHiddenFor = 0, lockoutFrame = null;
@@ -2278,7 +2298,20 @@
       buttons: [{ label: 'Anuluj', value: 'cancel' }, { label: 'Dalej', value: 'ok', kind: 'primary' }]
     });
     if (r.value !== 'ok') { modalClose(); return; }
-    await pairCode();
+    if (sec.public && info.address) await pairAddress(info.address);
+    else await pairCode();
+  }
+
+  // Tryb Jawny: zamiast kodu i zatwierdzenia tylko adres strony – telefon w Wi-Fi ula otwiera panel jako gość
+  async function pairAddress(address) {
+    const host = address.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    await askModal({
+      icon: false, wide: true, title: 'Krok 2 z 2: otwórz panel ula',
+      text: 'Zeskanuj kod telefonem połączonym z Wi-Fi ula. Panel otworzy się od razu, bez parowania.',
+      content: qrBox(address, 'Kod QR z adresem panelu ula', [infoLine('Albo wejdź na', host)]),
+      buttons: [{ label: 'Gotowe', value: 'ok', kind: 'primary' }]
+    });
+    modalClose();
   }
 
   async function pairCode() {

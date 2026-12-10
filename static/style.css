@@ -1161,11 +1161,23 @@ body[data-contrast="high"] .btn-primary {
 /* w Nocnej Czerni orange = biały, więc tekst musi być ciemny */
 
 /* Komunikat (alarm napełnienia, wyniki przycisków) */
+/* Logo na górze O aplikacji: 10 szybkich stuknięć = Tryb Jawny (app.js, 15c') – bez zaznaczania i przybliżania */
+#about-logo {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .popup {
   position: fixed;
-  left: 50%;
+  /* Wyśrodkowanie marginesami, nie transform: animacja fade kończy się na transform: none
+     i dymek przesuwał się wtedy w prawo (na telefonie częściowo poza ekran) */
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin: 0 auto;
   bottom: 24px;
-  transform: translateX(-50%);
   z-index: 100;
   display: flex;
   align-items: center;
