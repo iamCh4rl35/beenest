@@ -15,6 +15,7 @@ import math
 import random
 import re
 import subprocess
+import time
 
 import hardware
 
@@ -33,6 +34,7 @@ DECIMATE = 6                # do analizy widma: 48 000 / 6 = 8000 próbek na sek
 RECORD_SECONDS = 1
 FREQ_RANGE = (50, 1000)     # Hz – w tym zakresie szukamy brzęczenia
 DB_OFFSET = 120             # dBFS -> dB SPL dla ICS43434
+MIC_EVERY = 300             # s – mikrofon nagrywa co 5 minut, w międzyczasie zwracamy ostatni wynik
 MIC_CHANNEL = 0             # 0 = lewy (L/R do GND), 1 = prawy (L/R do 3V3)
 
 
@@ -78,7 +80,25 @@ def _fft(x):
     return x
 
 
+# mono – time.monotonic() nagrania (wiek nie zależy od przestawiania zegara), ts – czas nagrania do pokazania na stronie
+_last = {"mono": 0.0, "ts": None, "data": None}
+
+
 def read() -> dict:
+    """Odczyt co MIC_EVERY sekund; pomiędzy nimi ostatni wynik."""
+    if _last["data"] is not None and time.monotonic() - _last["mono"] < MIC_EVERY:
+        return dict(_last["data"])
+    data = _record()
+    _last["mono"], _last["ts"], _last["data"] = time.monotonic(), time.time(), data
+    return dict(data)
+
+
+def last_time():
+    """Czas ostatniego udanego nagrania [s od 1970] albo None (app.py: „Ostatni pomiar”)."""
+    return _last["ts"]
+
+
+def _record() -> dict:
     """
     w_frequency – dominująca częstotliwość brzęczenia   [Hz]
     w_sound     – natężenie dźwięku                     [dB]

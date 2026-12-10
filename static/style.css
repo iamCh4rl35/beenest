@@ -925,6 +925,7 @@ body[data-contrast="high"] .stat.primary .unit {
 }
 
 .rules {
+  position: relative;        /* zanikająca reguła leży tu absolutnie, a reszta od razu zajmuje jej miejsce */
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -936,6 +937,32 @@ body[data-contrast="high"] .stat.primary .unit {
   gap: 8px;
   font-size: 14px;
   font-weight: 700;
+}
+
+/* Nowa reguła wjeżdża od lewej do prawej (= RULE_IN w app.js), skasowana zanika w głąb (= RULE_OUT) */
+.rule-row.is-entering {
+  animation: rule-in .45s cubic-bezier(.33, 1, .68, 1) both;
+}
+
+.rule-row.is-leaving {
+  position: absolute;
+  pointer-events: none;
+  animation: rule-out .25s cubic-bezier(.32, 0, .67, 0) both;
+}
+
+@keyframes rule-in {
+  from { opacity: 0; transform: translateX(-100%); }
+}
+
+@keyframes rule-out {
+  to { opacity: 0; transform: scale(.85); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rule-row.is-entering,
+  .rule-row.is-leaving {
+    animation-duration: .01s;
+  }
 }
 
 .rule-value {
@@ -1011,6 +1038,10 @@ body[data-contrast="high"] .stat.primary .unit {
 .numpad-layer.open .numpad {
   transform: none;
   opacity: 1;
+}
+
+.numpad:focus {
+  outline: none;             /* fokus dostaje cały numpad (app.js) – bez obwódki wokół karty */
 }
 
 .numpad-title {
@@ -2574,6 +2605,16 @@ body[data-contrast="high"] .chart-line {
     overflow-x: auto;
   }
 
+  /* Wybór parametru (Temperatura / Wilgotność / Ciśnienie): opcje na środku. Marginesy zamiast
+     justify-content: center – przy za wąskim ekranie dock dalej przewija się od pierwszej opcji. */
+  #atmo-param-dock > .camera-dock-btn:first-of-type {
+    margin-left: auto;
+  }
+
+  #atmo-param-dock > .camera-dock-btn:last-of-type {
+    margin-right: auto;
+  }
+
   .settings-container {
     flex-direction: column;
     gap: 14px;
@@ -3830,8 +3871,21 @@ body[data-device="phone"] .dash-card.quad {
   box-shadow: none;
 }
 
-/* Parowanie obok Estetyki (na wyświetlaczu zostaje w siatce 2 × 2 na swoim miejscu) */
+/* Kolejność od lewej: Zasilanie, Estetyka (motywy), Parowanie (kod QR), Ustawienia
+   (na wyświetlaczu kafelki zostają w siatce 2 × 2 na swoich miejscach) */
+body[data-device="phone"] #tile-power {
+  order: 1;
+}
+
+body[data-device="phone"] #tile-quick {
+  order: 2;
+}
+
 body[data-device="phone"] #tile-pair {
+  order: 3;
+}
+
+body[data-device="phone"] .quad-tile[href="#settings"] {
   order: 4;
 }
 
@@ -4102,10 +4156,13 @@ body[data-app="android"] .side-card {
   }
 }
 
-/* Tryb demonstracyjny (static/demo.js): znaczek pod logo */
-body.is-demo .topbar {
-  flex-direction: column;
-  gap: 6px;
+/* Tryb demonstracyjny (static/demo.js): logo po lewej i akumulator po prawej w jednej linii,
+   znaczek w osobnym wierszu pod nimi (na szerokim ekranie przez wszystkie kolumny siatki) */
+body.is-demo .topbar .demo-badge {
+  order: 4;
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  text-align: center;
 }
 
 .demo-badge {

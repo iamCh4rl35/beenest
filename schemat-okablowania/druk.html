@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BEENest – okablowanie, druk A4</title>
+<style>
+/* Druk monochromatyczny: tylko czerń na bieli. Rodzaj przewodu pokazuje kształt linii, nie kolor. */
+@font-face { font-family: "Lexend"; src: url("../static/fonts/Lexend.ttf"); font-weight: 100 900; }
+@page { size: A4 portrait; margin: 11mm 10mm 12mm;
+        @bottom-right { content: "strona " counter(page) " z " counter(pages); font: 8pt sans-serif; } }
+* { box-sizing: border-box; }
+html { background: #fff; color: #000; }
+body { margin: 0 auto; width: 190mm; font: 400 8.6pt/1.3 "Lexend", system-ui, sans-serif; }
+@media screen { body { padding: 8mm 0; } }
+h1 { margin: 0 0 1mm; font-size: 17pt; }
+h2 { margin: 0 0 2mm; padding-bottom: 1mm; font-size: 12pt; border-bottom: 1.6pt solid #000; }
+h3 { margin: 4mm 0 1.5mm; font-size: 10pt; }
+p { margin: 1mm 0; }
+section { break-before: page; }
+section.first { break-before: auto; }
+
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th, td { border: .6pt solid #000; padding: 1mm 1.4mm; vertical-align: middle; text-align: left; overflow-wrap: break-word; }
+th { font-weight: 700; border-bottom-width: 1.4pt; }
+.nr { width: 11mm; text-align: center; font-weight: 700; }
+.end { width: 56mm; }
+.mid { width: 57mm; text-align: center; }
+.ok { width: 10mm; text-align: center; font-size: 12pt; }
+.end b { display: block; font-weight: 700; }
+.mid b { display: block; font-size: 8.4pt; font-weight: 800; }
+.mid small { display: block; font-size: 7.4pt; }
+.mid svg { display: block; width: 100%; height: 3.2mm; }
+tr.group td { font-weight: 800; border-top-width: 1.6pt; }
+
+.legend { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 6mm; }
+.legend div { display: flex; align-items: center; gap: 2.5mm; }
+.legend svg { width: 24mm; height: 4mm; flex: none; }
+.frame { border: 1.4pt solid #000; padding: 2mm 3mm; margin: 3mm 0; break-inside: avoid; }
+#map { display: block; width: 100%; height: auto; }
+#map text { font-family: inherit; fill: #000; }
+pre { margin: 0; padding: 2mm 3mm; border: .6pt solid #000; break-inside: avoid;
+      font: 8pt/1.2 "DejaVu Sans Mono", Consolas, monospace; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; align-items: start; }
+.two > div { break-inside: avoid; }
+.two h3 { margin-top: 1mm; }
+.pins td, .pins th { padding: .5mm 1.4mm; }
+.pins .n { width: 10mm; text-align: center; font-weight: 800; }
+.pins .free { font-weight: 300; }
+ul { margin: 1mm 0; padding-left: 5mm; }
+</style>
+</head>
+<body>
+
+<section class="first">
+  <h1>BEENest – okablowanie ula</h1>
+  <p>Każdy przewód ma numer. Na kolejnych stronach: skąd wychodzi (urządzenie i złączka), co przewodzi i dokąd idzie.
+     W ostatniej kolumnie można odhaczyć podłączony przewód. Stan na 30 listopada 2026.</p>
+  <h3>Oznaczenia linii</h3>
+  <div class="legend" id="legend"></div>
+  <div class="frame">
+    <b>Zanim podłączysz:</b> odłącz zasilanie. Na pin Raspberry nigdy więcej niż 3,3 V.
+    Wszystkie minusy łączą się w jednym <b>wspólnym punkcie masy</b>.
+    „Pin” to numer fizyczny złącza od 1 do 40, „GPIO” to numer układu, „IO” to podpis na nakładce.
+    Piny masy wolno zamieniać na dowolne inne piny masy.
+  </div>
+  <h3>Widok całości – w nawiasach numery przewodów</h3>
+  <svg id="map" viewBox="0 0 760 710" role="img" aria-label="Schemat blokowy ula"></svg>
+</section>
+
+<div id="sections"></div>
+
+<section>
+  <h2>Układy pomocnicze</h2>
+  <h3>Czujnik poziomu syropu – dzielnik napięcia (trzy takie same)</h3>
+  <pre>żółty przewód czujnika (5 V) ──[ 1 kΩ ]──┬──────── pin Raspberry (3,33 V)
+                                          │
+                                       [ 2 kΩ ]
+                                          │
+                                        masa</pre>
+  <h3>Napęd wylotka – kondensator przy samym napędzie</h3>
+  <pre>przetwornica, plus  ──┬──────────────── czerwony przewód napędu
+                      │ +
+               [ 470–1000 µF / 10 V ]
+                      │ −
+przetwornica, minus ──┴──────────────── brązowy przewód napędu ── masa Raspberry
+Raspberry, pin 32 ───────────────────── pomarańczowy przewód napędu</pre>
+  <div class="two">
+    <div>
+      <h3>Sygnalizator dźwiękowy</h3>
+      <pre>plus 12 V ───┬───────────┐
+             │           │
+      [sygnalizator] [1–2,2 kΩ]
+             │           │
+             └─────┬─────┘
+                   │ kolektor
+pin 33 ─[1 kΩ]─ baza  tranzystor NPN
+                   │ emiter
+                 masa</pre>
+    </div>
+    <div>
+      <h3>Oświetlenie nocne kamery</h3>
+      <pre>plus 3,3 V ──┬───────────┐
+        [płytka 1]  [płytka 2]
+             └─────┬─────┘
+                   │ dren
+pin 16 ─[100 Ω]─┬─ bramka  MOSFET
+                │    │ źródło
+            [10 kΩ]  │
+                │    │
+              masa  masa</pre>
+    </div>
+  </div>
+
+  <h3>Spis części (do rozpoznania na stole)</h3>
+  <table>
+    <thead><tr><th style="width:80mm">Funkcja w tym druku</th><th>Część</th></tr></thead>
+    <tbody id="parts"></tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Złącze 40 pinów Raspberry – co jest gdzie</h2>
+  <p>Pin 1 leży po stronie gniazda karty pamięci, w rzędzie wewnętrznym. Numery przewodów w nawiasach.</p>
+  <table class="pins">
+    <thead><tr><th>Piny nieparzyste</th><th class="n">Pin</th><th class="n">Pin</th><th>Piny parzyste</th></tr></thead>
+    <tbody id="pins"></tbody>
+  </table>
+
+  <h3>Sprawdzić przed lutowaniem</h3>
+  <ul>
+    <li>☐ Napięcie na wyjściu czujników poziomu syropu.</li>
+    <li>☐ Napięcie zasilania płytek oświetlenia (przyjęto 3,3 V).</li>
+    <li>☐ Napięcie wyjściowe każdej z trzech przetwornic, jeszcze bez odbiorników.</li>
+    <li>☐ Kolejność nóżek tranzystorów i bieguny kondensatora.</li>
+  </ul>
+  <h3>Do ustalenia</h3>
+  <ul>
+    <li>Czy przetwornice biorą prąd z wyjścia LOAD sterownika ładowania (tak przyjęto), czy wprost z akumulatora.</li>
+    <li>Wartości bezpieczników przy akumulatorze, napędzie wylotka i oświetleniu.</li>
+    <li>Sposób zasilania wyświetlacza.</li>
+  </ul>
+</section>
+
+<script>
+"use strict";
+/* =============================================================
+   DANE – każdy przewód: [skąd, złączka, co przewodzi, dokąd, złączka, rodzaj, dopisek]
+   rodzaj: p = plus zasilania, m = minus / masa, s = sygnał, k = gotowy kabel
+   Numery nadają się same, po kolei.
+   ============================================================= */
+const PI = "Raspberry Pi", SOL = "Sterownik ładowania", GND = "Wspólny punkt masy";
+const C5 = "Przetwornica komputera (5 V)", CS = "Przetwornica napędu wylotka (5–6 V)", CL = "Przetwornica oświetlenia (3,3 V)";
+const IN = "Czujnik atmosfery w ulu", OUT = "Czujnik atmosfery na zewnątrz", MIC = "Czujnik dźwięku (mikrofon)";
+const SRV = "Napęd wylotka", LED = "Oświetlenie nocne kamery", BUZ = "Sygnalizator dźwiękowy";
+const T = "Tranzystor sygnalizatora", M = "Tranzystor oświetlenia (MOSFET)";
+
+const liquid = (name, pin, gpio, io, gndPin) => {
+  const s = `Czujnik poziomu syropu, ${name}`, j = `Dzielnik, ${name}`;
+  return [`Czujnik poziomu syropu – ${name}`, [
+    ["Nakładka", "wyprowadzenie 5 V", "PLUS 5 V", s, "brązowy przewód", "p"],
+    [s, "niebieski przewód", "MINUS (masa)", PI, `pin ${gndPin}, masa`, "m"],
+    [s, "żółty przewód", "SYGNAŁ 5 V", j, "rezystor 1 kΩ, wejście", "s"],
+    [j, "punkt za rezystorem 1 kΩ", "SYGNAŁ 3,3 V", PI, `pin ${pin} – GPIO${gpio} (${io})`, "s"],
+    [j, "punkt za rezystorem 1 kΩ", "MINUS (masa)", PI, `pin ${gndPin}, masa`, "m", "przez rezystor 2 kΩ"],
+    [s, "czarny przewód", "WYBÓR TRYBU", s, "brązowy albo niebieski", "s", "program: stan wysoki = brak syropu"]
+  ]];
+};
+
+const air = (s, address, sdoTo, sdoText, sdoKind, vccPin, gndPin) => [
+  [PI, `pin ${vccPin}, 3,3 V`, "PLUS 3,3 V", s, "VCC", "p"],
+  [PI, `pin ${gndPin}, masa`, "MINUS (masa)", s, "GND", "m"],
+  [PI, "pin 3 – GPIO2 (SDA1)", "SYGNAŁ danych I2C", s, "SDA", "s"],
+  [PI, "pin 5 – GPIO3 (SCL1)", "SYGNAŁ zegara I2C", s, "SCL", "s"],
+  [s, "SDO", sdoText, sdoTo[0], sdoTo[1], sdoKind, `ustawia adres ${address}`]
+];
+
+const SECTIONS = [
+  { title: "A. Zasilanie: panel, akumulator, sterownik ładowania", groups: [
+    ["Panel i akumulator", [
+      ["Panel słoneczny", "przewód plus", "PLUS z panelu", SOL, "zacisk PV +", "p"],
+      ["Panel słoneczny", "przewód minus", "MINUS z panelu", SOL, "zacisk PV −", "m"],
+      ["Akumulator 12 V", "biegun +", "PLUS 12 V", SOL, "zacisk BATT +", "p", "przez bezpiecznik przy akumulatorze"],
+      ["Akumulator 12 V", "biegun −", "MINUS", SOL, "zacisk BATT −", "m"]
+    ]],
+    ["Wyjście na odbiorniki", [
+      [SOL, "zacisk LOAD +", "PLUS 12 V", C5, "wejście VIN", "p", "przez bezpiecznik 4–5 A"],
+      [SOL, "zacisk LOAD +", "PLUS 12 V", CS, "wejście +", "p", "przez osobny bezpiecznik"],
+      [SOL, "zacisk LOAD +", "PLUS 12 V", CL, "wejście +", "p", "przez osobny bezpiecznik"],
+      [SOL, "zacisk LOAD −", "MINUS", GND, "szyna masy", "m"]
+    ]],
+    ["Przetwornica komputera", [
+      [C5, "wejście GND", "MINUS", GND, "szyna masy", "m"],
+      [C5, "wyjście VOUT", "PLUS 5 V", PI, "pin 2", "p", "nie zasilać jednocześnie przez USB-C"],
+      [C5, "wyjście VOUT", "PLUS 5 V", PI, "pin 4", "p"],
+      [C5, "wyjście GND", "MINUS", PI, "pin 6", "m"],
+      [C5, "wyjście GND", "MINUS", PI, "pin 9", "m"]
+    ]],
+    ["Pozostałe przetwornice i masa", [
+      [CS, "wejście −", "MINUS", GND, "szyna masy", "m"],
+      [CS, "wyjście −", "MINUS", GND, "szyna masy", "m"],
+      [CL, "wejście −", "MINUS", GND, "szyna masy", "m"],
+      [CL, "wyjście −", "MINUS", GND, "szyna masy", "m"],
+      [PI, "pin 39, masa", "MINUS", GND, "szyna masy", "m", "masa napędu i oświetlenia wspólna z komputerem"]
+    ]]
+  ]},
+  { title: "B. Czujniki atmosfery i dźwięku", groups: [
+    [IN, air(IN, "0x76", [PI, "pin 20, masa"], "MINUS (masa)", "m", 1, 20)],
+    [OUT, air(OUT, "0x77", [PI, "pin 17, 3,3 V"], "PLUS 3,3 V", "p", 17, 25)],
+    [MIC, [
+      [PI, "pin 1, 3,3 V", "PLUS 3,3 V", MIC, "VDD", "p"],
+      [PI, "pin 34, masa", "MINUS (masa)", MIC, "GND", "m"],
+      [PI, "pin 12 – GPIO18 (IO1)", "SYGNAŁ zegara bitów", MIC, "SCK", "s"],
+      [PI, "pin 35 – GPIO19 (IO24)", "SYGNAŁ wyboru kanału", MIC, "WS", "s"],
+      [MIC, "SD", "SYGNAŁ dźwięku (dane)", PI, "pin 38 – GPIO20 (IO28)", "s"],
+      [MIC, "L/R", "MINUS (masa)", PI, "pin 34, masa", "m", "wybiera lewy kanał"]
+    ]]
+  ]},
+  { title: "C. Czujniki poziomu syropu (dokarmiaczka)", groups: [
+    liquid("dolny", 11, 17, "IO0", 14),
+    liquid("środkowy", 13, 27, "IO2", 14),
+    liquid("górny", 15, 22, "IO3", 14)
+  ]},
+  { title: "D. Napęd wylotka, sygnalizator i oświetlenie", groups: [
+    [SRV, [
+      [CS, "wyjście +", "PLUS 5–6 V", SRV, "czerwony przewód", "p", "nigdy z pinu 5 V komputera"],
+      [CS, "wyjście −", "MINUS", SRV, "brązowy przewód", "m"],
+      [PI, "pin 32 – GPIO12 (IO26)", "SYGNAŁ położenia (PWM)", SRV, "pomarańczowy przewód", "s"],
+      [CS, "wyjście +", "PLUS 5–6 V", "Kondensator 470–1000 µF", "nóżka +", "p"],
+      ["Kondensator 470–1000 µF", "nóżka −", "MINUS", CS, "wyjście −", "m"]
+    ]],
+    [BUZ, [
+      [SOL, "zacisk LOAD +", "PLUS 12 V", BUZ, "nóżka +", "p", "przez bezpiecznik; można użyć 5 V"],
+      [BUZ, "nóżka −", "MINUS przełączany", T, "kolektor", "s"],
+      [PI, "pin 33 – GPIO13 (IO23)", "SYGNAŁ tonu (PWM)", T, "baza", "s", "przez rezystor 1 kΩ"],
+      [T, "emiter", "MINUS (masa)", GND, "szyna masy", "m"],
+      [BUZ, "nóżka +", "równolegle", BUZ, "nóżka −", "s", "rezystor 1–2,2 kΩ"]
+    ]],
+    [LED, [
+      [CL, "wyjście +", "PLUS 3,3 V", LED, "płytka 1, pole +", "p"],
+      [CL, "wyjście +", "PLUS 3,3 V", LED, "płytka 2, pole +", "p"],
+      [LED, "płytka 1, pole −", "MINUS przełączany", M, "dren", "m"],
+      [LED, "płytka 2, pole −", "MINUS przełączany", M, "dren", "m"],
+      [PI, "pin 16 – GPIO23 (IO4)", "SYGNAŁ włączania", M, "bramka", "s", "przez rezystor 100 Ω"],
+      [M, "bramka", "MINUS (masa)", GND, "szyna masy", "m", "przez rezystor 10 kΩ"],
+      [M, "źródło", "MINUS (masa)", GND, "szyna masy", "m"]
+    ]]
+  ]},
+  { title: "E. Gotowe kable i złącza", groups: [
+    ["Wpinane w komputer", [
+      [SOL, "port VE.Direct", "DANE o akumulatorze", PI, "port USB", "k", "izolowany kabel VE.Direct–USB"],
+      ["Kamera zewnętrzna", "złącze taśmy", "OBRAZ i zasilanie", PI, "gniazdo CAM0", "k", "taśma kamery"],
+      ["Kamera wewnętrzna", "złącze taśmy", "OBRAZ i zasilanie", PI, "gniazdo CAM1", "k", "taśma kamery"],
+      [PI, "gniazdo HDMI", "OBRAZ", "Wyświetlacz dotykowy", "wejście HDMI", "k", "kabel HDMI"],
+      ["Wyświetlacz dotykowy", "port dotyku", "DANE dotyku", PI, "port USB", "k", "kabel USB"],
+      ["Bateria zegara", "wtyczka baterii", "PLUS i MINUS", PI, "gniazdo baterii zegara", "k", "jeszcze niepodłączona"],
+      ["Klucz (pendrive)", "wtyk USB", "DANE", PI, "port USB", "k", "bez kabla, tylko do odblokowania"]
+    ]]
+  ]}
+];
+
+const PARTS = [
+  ["Komputer", "Raspberry Pi 5, 8 GB, z nakładką DFRobot IO Expansion HAT"],
+  [SOL, "Victron SmartSolar MPPT 75/15"], ["Akumulator 12 V", "żelowy MAXX, 22 Ah"],
+  [C5, "Pololu D24V50F5"], [CS, "przetwornica obniżająca, minimum 3 A"], [CL, "przetwornica obniżająca, minimum 2 A"],
+  [`${IN}; ${OUT}`, "BME280, dwie sztuki"], ["Czujniki poziomu syropu", "XKC-Y25-V, trzy sztuki"],
+  [MIC, "ICS43434"], [SRV, "serwo MG-996R, 180°"], [BUZ, "buzzer pasywny 23 mm"],
+  [T, "NPN: BC547 albo 2N2222"], [LED, "dwie płytki podczerwieni 850 nm (Botland 4520)"], [M, "AO3400 albo IRLZ44N"],
+  ["Wyświetlacz dotykowy", "Waveshare 7″, 1024 × 600"]
+];
+
+/* =============================================================
+   RYSOWANIE
+   ============================================================= */
+const KINDS = {
+  p: ["Plus zasilania – gruba linia ciągła", 'stroke-width="4"'],
+  m: ["Minus albo masa – gruba linia przerywana", 'stroke-width="4" stroke-dasharray="9 5"'],
+  s: ["Sygnał – cienka linia ciągła", 'stroke-width="1.4"'],
+  k: ["Gotowy kabel albo złącze – linia podwójna", ""]
+};
+const line = kind => {
+  const stroke = (y, attrs) => `<line x1="0" y1="${y}" x2="190" y2="${y}" stroke="#000" ${attrs}/>`;
+  const body = kind === "k" ? stroke(3.5, 'stroke-width="1.4"') + stroke(8.5, 'stroke-width="1.4"') : stroke(6, KINDS[kind][1]);
+  return `<svg viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true">${body}<path d="M188 1 L200 6 L188 11 Z"/></svg>`;
+};
+const $ = id => document.getElementById(id);
+
+$("legend").innerHTML = Object.entries(KINDS).map(([k, [text]]) => `<div>${line(k)}<span>${text}</span></div>`).join("");
+
+let number = 0;
+const pinUse = {};        // pin -> numery przewodów
+const range = {};         // nazwa grupy -> "pierwszy–ostatni"
+$("sections").innerHTML = SECTIONS.map(section => {
+  const rows = section.groups.map(([group, cables]) => { const first = number + 1; const html =
+    `<tr class="group"><td colspan="5">${group}</td></tr>` +
+    cables.map(([from, fromPin, carries, to, toPin, kind, note]) => {
+      number++;
+      for (const [who, where] of [[from, fromPin], [to, toPin]]) {
+        const m = who === PI && where.match(/^pin (\d+)/);
+        if (m) (pinUse[m[1]] ||= []).push(number);
+      }
+      return `<tr><td class="nr">${number}</td><td class="end"><b>${from}</b>${fromPin}</td>` +
+             `<td class="mid"><b>${carries}</b>${line(kind)}${note ? `<small>${note}</small>` : ""}</td>` +
+             `<td class="end"><b>${to}</b>${toPin}</td><td class="ok">☐</td></tr>`;
+    }).join(""); range[group] = `${first}–${number}`; return html; }).join("");
+  return `<section><h2>${section.title}</h2><table>` +
+    `<colgroup><col style="width:11mm"><col style="width:56mm"><col style="width:57mm"><col style="width:56mm"><col style="width:10mm"></colgroup>` +
+    `<thead><tr><th class="nr">Nr</th><th>Skąd: urządzenie, złączka</th><th class="mid">Co przewodzi</th>` +
+    `<th>Dokąd: urządzenie, złączka</th><th class="ok">✓</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+}).join("");
+
+$("parts").innerHTML = PARTS.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("");
+
+const PIN_NAMES = {
+  1: "3,3 V", 2: "plus 5 V – zasilanie", 3: "dane I2C: czujniki atmosfery", 4: "plus 5 V – zasilanie", 5: "zegar I2C: czujniki atmosfery",
+  6: "masa", 9: "masa", 11: "poziom syropu, dolny", 12: "mikrofon, SCK", 13: "poziom syropu, środkowy", 14: "masa",
+  15: "poziom syropu, górny", 16: "oświetlenie nocne", 17: "3,3 V", 20: "masa", 25: "masa", 30: "masa",
+  32: "napęd wylotka", 33: "sygnalizator", 34: "masa", 35: "mikrofon, WS", 38: "mikrofon, SD", 39: "masa"
+};
+const pinText = n => PIN_NAMES[n] ? PIN_NAMES[n] + (pinUse[n] ? ` (${pinUse[n].join(", ")})` : "") : "wolny";
+const pinClass = n => PIN_NAMES[n] ? "" : "free";
+$("pins").innerHTML = Array.from({ length: 20 }, (_, i) => {
+  const a = 2 * i + 1, b = a + 1;
+  return `<tr><td class="${pinClass(a)}">${pinText(a)}</td><td class="n">${a}</td><td class="n">${b}</td><td class="${pinClass(b)}">${pinText(b)}</td></tr>`;
+}).join("");
+
+/* ---------- widok całości ---------- */
+function drawMap() {
+  const box = (x, y, w, h, ...texts) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" stroke="#000" stroke-width="1.6"/>` +
+    texts.map((t, i) => `<text x="${x + w / 2}" y="${y + h / 2 + 4.5 + (i - (texts.length - 1) / 2) * 16}" text-anchor="middle" font-size="${i ? 11.5 : 13}" font-weight="${i ? 400 : 700}">${t}</text>`).join("");
+  const path = (d, kind) => `<path d="${d}" fill="none" stroke="#000" ${KINDS[kind][1] || 'stroke-width="5"'}/>` +
+    (kind === "k" ? `<path d="${d}" fill="none" stroke="#fff" stroke-width="2"/>` : "");
+  const label = (x, y, t, anchor = "middle") => `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="11.5">${t}</text>`;
+  const nr = (...groups) => `(${groups.map(g => range[g]).join(", ")})`;
+  const liquids = ["dolny", "środkowy", "górny"].map(n => range[`Czujnik poziomu syropu – ${n}`]);
+  let s = "";
+  // zasilanie
+  s += path("M150 40 H230", "p") + path("M530 40 H450", "p");
+  s += path("M340 70 V105 H660 V130", "p") + path("M380 105 V130", "p") + path("M110 130 V105 H340", "p");
+  s += path("M380 190 V240", "p") + path("M660 190 V215 H752 V285 H740", "p");
+  // lewa strona
+  for (const y of [285, 355, 425]) s += path(`M230 ${y} H290`, "s");
+  s += path("M230 495 H290", "k") + path("M230 560 H290", "s");
+  // prawa strona
+  for (const y of [285, 355, 425]) s += path(`M470 ${y} H530`, "s");
+  for (const y of [495, 565, 625]) s += path(`M470 ${y} H530`, "k");
+
+  s += box(20, 15, 130, 50, "Panel słoneczny") + box(230, 10, 220, 60, SOL, "przewody (1–18)") + box(530, 15, 150, 50, "Akumulator 12 V");
+  s += box(20, 130, 200, 60, "Przetwornica", "napędu wylotka, 5–6 V") + box(280, 130, 200, 60, "Przetwornica", "komputera, 5 V") +
+       box(540, 130, 200, 60, "Przetwornica", "oświetlenia, 3,3 V");
+  s += box(290, 240, 180, 405, "Komputer", "Raspberry Pi 5", "z nakładką");
+  s += box(20, 258, 210, 54, "Czujnik atmosfery", `w ulu ${nr(IN)}`) + box(20, 328, 210, 54, "Czujnik atmosfery", `na zewnątrz ${nr(OUT)}`) +
+       box(20, 398, 210, 54, "Czujnik dźwięku", `mikrofon ${nr(MIC)}`) + box(20, 468, 210, 54, "Kamery", "zewnętrzna i wewnętrzna") +
+       box(20, 538, 210, 54, "Poziom syropu", `trzy czujniki (${liquids[0].split("–")[0]}–${liquids[2].split("–")[1]})`);
+  s += box(530, 258, 210, 54, "Oświetlenie nocne", `kamery ${nr(LED)}`) + box(530, 328, 210, 54, "Napęd wylotka", nr(SRV)) +
+       box(530, 398, 210, 54, "Sygnalizator", `dźwiękowy ${nr(BUZ)}`) + box(530, 468, 210, 54, "Wyświetlacz dotykowy") +
+       box(530, 538, 210, 54, "Sterownik ładowania", "dane przez USB") + box(530, 608, 210, 40, "Bateria zegara, Klucz");
+  // napęd dostaje zasilanie ze swojej przetwornicy
+  // biały podkład = przerwa na skrzyżowaniu (przewody się nie łączą)
+  const servoPower = "M20 160 H8 V222 H500 V372 H530";
+  s += `<path d="${servoPower}" fill="none" stroke="#fff" stroke-width="13"/>` + path(servoPower, "p");
+  s += label(12, 682, "Czarna gruba linia: plus zasilania. Cienka: sygnały. Podwójna: gotowe kable.", "start") + label(12, 699, "Przerwa na skrzyżowaniu: brak połączenia. Masy i plus sygnalizatora pominięto.", "start");
+  $("map").innerHTML = s;
+}
+drawMap();
+</script>
+</body>
+</html>

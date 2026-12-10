@@ -26,6 +26,7 @@ Zmienne środowiskowe (można łączyć, np. BEENEST_PORT=8077 BEENEST_NO_SECURI
     BEENEST_SENSOR_DEMO=1      czujniki z danymi przykładowymi (na komputerze bez Raspberry włącza się samo)
     BEENEST_CAMERA_DEMO=1      kamera bez sprzętu (szara klatka zamiast picamera2)
     BEENEST_USB=/katalog       testy Klucza: każdy podkatalog udaje wpięty pendrive (bez montowania udisks)
+Niejawny tryb demo:  python3 app.py --demo  (opis w demo.py; wyłącza go ponowne uruchomienie Raspberry)
 Po starcie serwer wypisuje adresy do wpisania na telefonie (http://..., bez "s").
 """
 import atexit
@@ -67,6 +68,7 @@ import feeder_detector_driver as feeder
 import outlet_detector_driver as outlet
 import wellbeing_detector_driver as wellbeing
 import buzzer_driver as buzzer
+import demo
 
 # -------------------------------------------------------------
 #  Konfiguracja
@@ -295,6 +297,14 @@ _db_ready = False
 def db():
     """Połączenie z bazą; schemat (tabele, indeks) zakładany raz na uruchomienie serwera."""
     global _db_ready
+    if demo.active():                    # tryb demo: wymyślona historia w pamięci RAM, prawdziwa baza nietknięta
+        con = demo.connect()
+        try:
+            yield con
+            con.commit()
+        finally:
+            con.close()
+        return
     if not _db_ready:
         os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     con = sqlite3.connect(DB_PATH, timeout=10)
@@ -631,6 +641,13 @@ def read_sensors() -> dict:
     Zbiera suche liczby ze wszystkich sterowników (*_detector_driver.py).
     Zepsuty czujnik daje None w swoich polach – reszta działa dalej.
     """
+    if demo.active():
+        real = None
+        with contextlib.suppress(Exception):
+            real = outlet.read().get("o_position")    # po starcie serwera serwo musi dostać zapisaną pozycję (HOLD)
+        if _demo_outlet["position"] is None:
+            _demo_outlet["position"] = to_number(real) if to_number(real) is not None else 100.0
+        return demo.read(time.time(), _demo_outlet["position"])
     raw = {}
     for drv in SENSORS:
         try:
@@ -709,6 +726,8 @@ _state = {"feeder_low": None, "last_refill": 0.0, "last_save": None, "f_last": .
 
 def last_refill_time():
     """Czas ostatniego napełnienia (kv "f_last"); z bazy tylko raz, potem z pamięci."""
+    if demo.active():
+        return demo.feeder(time.time())[1]
     if _state["f_last"] is ...:
         _state["f_last"] = kv_get("f_last")
     return _state["f_last"]
@@ -742,9 +761,15 @@ def ring_buzzer():
         log(f"buzzer: {e}")
 
 
+_demo_outlet = {"position": None}       # tryb demo: udawana pozycja (start: ostatnia prawdziwa)
+
+
 def move_outlet(percent, who):
     """Ustawia wylotek (serwo) i od razu poprawia ostatni odczyt, żeby strona nie czekała na kolejną próbkę."""
-    outlet.set_position(percent)
+    if demo.active():
+        _demo_outlet["position"] = float(percent)      # tryb demo: serwo stoi, ruch tylko na stronie
+    else:
+        outlet.set_position(percent)
     if _latest:                          # przypisanie w słowniku jest atomowe – bez blokady (woła to też sample_once)
         _latest["o_position"] = float(percent)
         _latest["o_status"] = outlet_status(float(percent))
@@ -811,7 +836,9 @@ def build_payload(raw, now):
     p.update(day_ranges(raw, now))
     p["w_status"] = wellbeing_status(raw["w_frequency"], raw["w_sound"])
     p["o_status"] = outlet_status(raw["o_position"])
-    p["w_updated"] = int(now)                 # sekundy od 1970 – przeglądarka sformatuje po swojemu
+    # sekundy od 1970 – przeglądarka sformatuje po swojemu. Mikrofon nagrywa co wellbeing.MIC_EVERY s, więc czas
+    # nagrania, nie próbki (w trybie demo – bieżący)
+    p["w_updated"] = int((None if demo.active() else wellbeing.last_time()) or now)
     p["f_last"] = last_refill_time()          # None, dopóki nie wykryto pierwszego napełnienia
     return p
 
@@ -854,9 +881,12 @@ def feeder_loop():
     """Czujniki cieczy co FEEDER_EVERY s: wykrycie napełnienia (brzęczyk) i świeży poziom dla strony."""
     while True:
         try:
-            level = to_number(feeder.read().get("f_level"))
             now = time.time()
-            detect_refill(level, now)
+            if demo.active():           # tryb demo: poziom z demo.py, bez brzęczyka
+                level = demo.feeder(now)[0]
+            else:
+                level = to_number(feeder.read().get("f_level"))
+                detect_refill(level, now)
             if _latest:                 # przypisanie w słowniku jest atomowe (jak w move_outlet)
                 _latest["f_level"] = level
                 _latest["f_last"] = last_refill_time()
@@ -2304,9 +2334,23 @@ def set_pin_from_console():
 # -------------------------------------------------------------
 #  Uruchomienie
 # -------------------------------------------------------------
+def start_demo():
+    """python3 app.py --demo – niejawny tryb demo do ponownego uruchomienia Raspberry (opis w demo.py)."""
+    if demo.active():
+        print("Tryb demo już działa. Wyłącza go ponowne uruchomienie urządzenia.")
+        return
+    months = int(get_server_settings()["dataRetention"])
+    count = demo.create(HISTORY_KEYS + FEEDER_HISTORY_KEYS, months)
+    print(f"Tryb demo włączony ({count} próbek historii). Serwer przejdzie na niego w ciągu kilku sekund.")
+    print("Wyłączenie: ponowne uruchomienie urządzenia.")
+
+
 if __name__ == "__main__":
     if "--set-pin" in sys.argv:
         set_pin_from_console()
+        sys.exit(0)
+    if "--demo" in sys.argv:
+        start_demo()
         sys.exit(0)
     PORT = choose_port()
     # W trybie debug Flask odpala drugi proces (reloader) – wątek i rozgłaszanie nazwy startujemy

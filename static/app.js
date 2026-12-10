@@ -571,7 +571,7 @@
     clearTimeout(pageTimer);
     pages.forEach(p => {
       p.classList.remove(...PAGE_ANIM);
-      p.style.top = p.style.left = p.style.width = p.style.height = '';
+      p.style.top = p.style.left = p.style.width = p.style.height = p.style.transformOrigin = '';
     });
     main.classList.remove('is-turning');
   }
@@ -582,9 +582,11 @@
     const current = pages.find(p => p.classList.contains("active"));
     finishPageAnim();
     const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (current && current !== page && !still) {
+    const turning = current && current !== page && !still;
+    const before = { win: window.scrollY, main: main.scrollTop, top: current ? current.offsetTop : 0 };
+    if (turning) {
       const back = page.id === 'home';
-      Object.assign(current.style, { top: current.offsetTop + 'px', left: current.offsetLeft + 'px',
+      Object.assign(current.style, { top: before.top + 'px', left: current.offsetLeft + 'px',
         width: current.offsetWidth + 'px', height: current.offsetHeight + 'px' });
       current.classList.add('page-leaving', back ? 'to-right' : 'to-back');
       page.classList.add('page-entering', back ? 'from-back' : 'from-right');
@@ -598,6 +600,19 @@
       main.scrollTop = toHome ? homeScroll.main : 0;
     };
     restore();
+    if (turning) {
+      // Przewinięcie zmienia się od razu (menu główne wraca tam, gdzie było) – odchodząca karta przesuwa się
+      // o tyle samo, więc zostaje na ekranie tam, gdzie była (wcześniej skakała i była ucięta przez <main>).
+      current.style.top = before.top + (window.scrollY - before.win) + (main.scrollTop - before.main) + 'px';
+      // Zmniejszanie / powiększanie od środka widocznej części strony, a nie od środka całej (długiej) strony –
+      // przy przewiniętym menu głównym dolne karty nie „odjeżdżają” w trakcie animacji.
+      const m = main.getBoundingClientRect();
+      const middle = (Math.max(0, m.top) + Math.min(window.innerHeight, m.bottom)) / 2;
+      // (położenie z offsetTop – getBoundingClientRect zwróciłby już pomniejszoną stronę)
+      [current, page].forEach(p => {
+        p.style.transformOrigin = '50% ' + (middle - (m.top + p.offsetTop - main.scrollTop)) + 'px';
+      });
+    }
     // w trakcie animacji strona jest krótsza (przewinięcie się przycina) – jeszcze raz po jej końcu
     if (toHome) setTimeout(() => { if ((location.hash || '#home') === '#home') restore(); }, PAGE_TIME + 20);
   }
@@ -1163,7 +1178,7 @@
     }
     if ($('o-position-label')) $('o-position-label').textContent = withUnit('o_position', '%');
     const range = $('outlet-range');
-    if (range && !(range.matches(':active') && outletAllowedNow())) {
+    if (range && !((range.matches(':active') || range.dataset.wheel) && outletAllowedNow())) {
       range.value = isNum(state.o_position) ? Math.round(state.o_position) : 0;
       $('outlet-range-value').textContent = isNum(state.o_position) ? range.value + ' %' : '--';
     }
@@ -1610,7 +1625,58 @@
     if (wait <= 0) outletSend(); else outletPending = setTimeout(outletSend, wait);
   });
   outletRange.addEventListener('change', () => { if (!outletAllowedNow()) return; clearTimeout(outletPending); outletSend(); });
+
+  // Kółko myszy na każdym suwaku (wylotek, jasność ekranu): jeden ząbek = 5 % zakresu, w górę / w prawo = więcej.
+  // Wysyła te same zdarzenia co przeciąganie: input przy każdym kroku, change po WHEEL_CHANGE_AFTER ms spokoju.
+  // Gładzik daje wiele małych przesunięć – sumują się do WHEEL_NOTCH pikseli na krok. WHEEL_NOTCH jest mniejszy
+  // niż najmniejszy ząbek (Chrome na Linuksie: 53 px, przy powiększeniu strony 125 % – 42 px). Bez uprawnień (bramka
+  // data-admin) suwak kółka nie przechwytuje i strona przewija się normalnie; Ctrl + kółko (i szczypanie
+  // gładzika) dalej powiększa stronę.
+  const WHEEL_NOTCH = 30, WHEEL_CHANGE_AFTER = 300;
+  document.addEventListener('wheel', e => {
+    if (e.ctrlKey) return;
+    const r = e.target.closest && e.target.closest('input[type="range"]');
+    if (!r || r.disabled) return;
+    const gate = r.closest('[data-admin]');
+    if (gate && !isAdmin() && !sec.no_security && !(gate.dataset.admin === 'phone' && sec.display)) return;
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1;     // linie / strony → piksele
+    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? -e.deltaY * unit : e.deltaX * unit;
+    if (!delta) return;
+    e.preventDefault();
+    // ząbek kółka myszy (duże przesunięcie) to zawsze jeden krok, niezależnie od systemu
+    r._wheel = Math.abs(delta) >= WHEEL_NOTCH ? Math.sign(delta) * WHEEL_NOTCH : (r._wheel || 0) + delta;
+    const notches = Math.trunc(r._wheel / WHEEL_NOTCH);
+    if (!notches) return;
+    r._wheel -= notches * WHEEL_NOTCH;
+    const min = r.min === '' ? 0 : +r.min, max = r.max === '' ? 100 : +r.max, step = +r.step || 1;
+    const jump = Math.max(step, Math.round((max - min) / 20 / step) * step);
+    const value = Math.min(max, Math.max(min, +r.value + notches * jump));
+    if (value === +r.value) return;
+    r.value = value;
+    r.dataset.wheel = '1';                 // renderOutlet nie cofa suwaka do ostatnio wysłanej pozycji
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    clearTimeout(r._wheelTimer);
+    r._wheelTimer = setTimeout(() => {
+      delete r.dataset.wheel;
+      r.dispatchEvent(new Event('change', { bubbles: true }));
+    }, WHEEL_CHANGE_AFTER);
+  }, { passive: false });
   if ($('btn-outlet-settings')) $('btn-outlet-settings').addEventListener('click', () => openOutlet());
+
+  // Klawiatura fizyczna przy własnych numpadach (PIN, programowanie wylotka) – także osobna klawiatura numeryczna na USB:
+  // cyfry z górnego rzędu i z bloku numerycznego (przy wyłączonym NumLocku e.key to strzałki, więc liczy się e.code),
+  // Backspace / Delete = usuń, Escape = anuluj, Enter = zatwierdź. Numpad nie ma pola tekstowego z fokusem, więc
+  // na telefonach i ekranach dotykowych nie wyskakuje klawiatura systemowa – zostaje dotykowy numpad.
+  function padKey(e) {
+    if (e.ctrlKey || e.altKey || e.metaKey) return null;
+    if (/^\d$/.test(e.key)) return e.key;
+    const digit = /^Numpad(\d)$/.exec(e.code || '');
+    if (digit) return digit[1];
+    if (e.key === 'Backspace' || e.key === 'Delete') return 'delete';
+    if (e.key === 'Escape') return 'cancel';
+    if (e.key === 'Enter') return 'ok';
+    return null;
+  }
 
   // Klawiatura numeryczna nad oknem: „wyrasta” z klikniętej wartości (przybliżenie). kind: 'position' | 'time'
   function numpad(from, kind, current) {
@@ -1646,26 +1712,51 @@
         ok.disabled = !!digits && value() === null;
       };
       const close = result => {
+        document.removeEventListener('keydown', onKey);
+        if (layer.contains(document.activeElement)) from.focus({ preventScroll: true });   // fokus wraca na klikniętą wartość
         layer.classList.remove('open');
         setTimeout(() => layer.remove(), 400);
         resolve(result);
       };
       layer.addEventListener('click', e => { if (e.target === layer) close(null); });
-      pad.addEventListener('click', e => {
-        const key = e.target.closest('[data-key]');
-        if (e.target.closest('.numpad-ok')) { close(digits ? value() : null); return; }
-        if (!key) return;
-        const k = key.dataset.key;
+      const press = k => {
+        if (k === 'ok') { if (!ok.disabled) close(digits ? value() : null); return; }
         if (k === 'cancel') { close(null); return; }
         if (k === 'delete') { digits = digits.slice(0, -1); paint(); return; }
         const next = digits + k;
         if (kind === 'time' ? next.length > 4 : (next.length > 3 || +next > 100)) return;
         digits = kind === 'time' ? next : String(+next);    // procent bez zer na początku („05” = 5)
         paint();
+      };
+      pad.addEventListener('click', e => {
+        if (e.target.closest('.numpad-ok')) { press('ok'); return; }
+        const key = e.target.closest('[data-key]');
+        if (key) press(key.dataset.key);
       });
+      // Klawiatura fizyczna (padKey). Enter nie może kliknąć przycisku z fokusem (wartość reguły otworzyłaby numpad
+      // drugi raz), dlatego każdy obsłużony klawisz ma preventDefault. Fokus jest w numpadzie (niżej), a Tab krąży
+      // po jego klawiszach jak w oknie PIN-u – Spacja nie kliknie niczego pod spodem.
+      const onKey = e => {
+        if ($('pin-modal').classList.contains('open')) return;
+        if (e.key === 'Tab') {
+          const keys = [...pad.querySelectorAll('button:not(:disabled)')];
+          const i = keys.indexOf(document.activeElement);
+          keys[i < 0 ? (e.shiftKey ? keys.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + keys.length) % keys.length].focus();
+          e.preventDefault();
+          return;
+        }
+        if (e.key === ' ' && e.target === pad) { e.preventDefault(); return; }   // spacja nie przewija strony pod spodem
+        const k = padKey(e);
+        if (k === null) return;
+        e.preventDefault();
+        press(k);
+      };
+      document.addEventListener('keydown', onKey);
       // Przybliżenie: klawiatura rośnie od środka klikniętej wartości (offsetLeft/Top – położenie bez skalowania)
       paint();
       document.body.appendChild(layer);
+      pad.tabIndex = -1;                 // fokus w numpadzie (zwykły div – na dotyku nie otwiera klawiatury systemowej)
+      pad.focus({ preventScroll: true });
       const f = from.getBoundingClientRect();
       pad.style.transformOrigin = (f.left + f.width / 2 - pad.offsetLeft) + 'px ' + (f.top + f.height / 2 - pad.offsetTop) + 'px';
       requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add('open')));
@@ -1686,45 +1777,99 @@
     add.textContent = '+ Dodaj regułę otwarcia';
     const err = document.createElement('div');
     err.className = 'pin-error';
+    // Animacje (style.css, .rule-row.is-entering / .is-leaving): nowa reguła wjeżdża od lewej (RULE_IN ms),
+    // skasowana zanika w głąb (RULE_OUT ms) i od razu jej miejsce zajmują reguły spod niej (dojeżdżają w górę).
+    // Każdy wiersz pamięta swoją regułę, więc dodanie i skasowanie nie budują listy od nowa (nie przerywają animacji).
+    const RULE_IN = 450, RULE_OUT = 250, RULE_EASE = 'cubic-bezier(.33, 1, .68, 1)';
+    let loaded = false;          // „Dodaj” dopiero po wczytaniu reguł – inaczej zapis pustej listy z jedną nową skasowałby zapisane
+    // Elementy przesunięte przez zmianę dojeżdżają płynnie z dawnego miejsca na nowe. composite 'add': przesunięcie
+    // dodaje się do trwającego (szybkie kasowanie kilku reguł) i do wjazdu / zanikania z CSS zamiast je zastępować.
+    // Element ukryty przed zmianą (np. „Dodaj” przy pełnej liście) nie ma skąd jechać – pojawia się od razu na miejscu.
+    const glide = (els, change, time) => {
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { change(); return; }
+      const tops = els.map(el => el.getClientRects().length ? el.getBoundingClientRect().top : null);
+      change();
+      els.forEach((el, n) => {
+        if (tops[n] === null || !el.getClientRects().length) return;
+        const dy = tops[n] - el.getBoundingClientRect().top;
+        if (dy && el.animate) el.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }],
+          { duration: time, easing: RULE_EASE, composite: 'add' });
+      });
+    };
+    // Porównanie bez kolejności kluczy: Flask sortuje klucze w odpowiedzi ({"position", "time"}), a nowa reguła
+    // powstaje jako { time, position } – porównanie tekstów JSON za każdym razem budowało listę od nowa.
+    const ruleKey = list => list.map(r => r.time + ' ' + r.position).join(',');
     const save = async () => {
-      try { err.textContent = ''; rules = (await postJSON('/api/outlet/rules', { rules: rules })).rules; }
-      catch (e) { err.textContent = e.message; }
+      const sent = ruleKey(rules);
+      try {
+        err.textContent = '';
+        const got = (await postJSON('/api/outlet/rules', { rules: rules })).rules;
+        if (ruleKey(got) === sent) return;                   // serwer przyjął to samo – wiersze (i ich reguły) zostają
+        rules = got;
+      } catch (e) { err.textContent = e.message; }
       paintRules();
     };
-    const paintRules = () => {
-      list.innerHTML = '';
-      rules.forEach((r, i) => {
-        const row = document.createElement('div');
-        row.className = 'rule-row';
-        row.innerHTML = '<span>Ustaw na</span><button type="button" class="rule-value" data-k="position"></button>' +
-          '<span>o</span><button type="button" class="rule-value" data-k="time"></button>' +
-          '<button type="button" class="rule-delete">Kasuj warunek</button>';
-        row.querySelector('[data-k="position"]').textContent = r.position + ' %';
-        row.querySelector('[data-k="time"]').textContent = r.time;
-        row.querySelectorAll('.rule-value').forEach(btn => btn.addEventListener('click', async () => {
-          const k = btn.dataset.k;
-          btn.classList.add('is-zoom');
-          const v = await numpad(btn, k, String(r[k]));
-          btn.classList.remove('is-zoom');
-          if (v === null || v === r[k]) return;
-          rules[i] = Object.assign({}, r, { [k]: v });
-          save();
-        }));
-        row.querySelector('.rule-delete').addEventListener('click', () => { rules.splice(i, 1); save(); });
-        list.appendChild(row);
+    const makeRow = (r) => {
+      let rule = r;
+      const row = document.createElement('div');
+      row.className = 'rule-row';
+      row.innerHTML = '<span>Ustaw na</span><button type="button" class="rule-value" data-k="position"></button>' +
+        '<span>o</span><button type="button" class="rule-value" data-k="time"></button>' +
+        '<button type="button" class="rule-delete">Kasuj warunek</button>';
+      const paint = () => {
+        row.querySelector('[data-k="position"]').textContent = rule.position + ' %';
+        row.querySelector('[data-k="time"]').textContent = rule.time;
+      };
+      paint();
+      row.querySelectorAll('.rule-value').forEach(btn => btn.addEventListener('click', async () => {
+        const k = btn.dataset.k;
+        btn.classList.add('is-zoom');
+        const v = await numpad(btn, k, String(rule[k]));
+        btn.classList.remove('is-zoom');
+        const at = rules.indexOf(rule);
+        if (v === null || v === rule[k] || at < 0) return;
+        rule = rules[at] = Object.assign({}, rule, { [k]: v });
+        paint();
+        save();
+      }));
+      row.querySelector('.rule-delete').addEventListener('click', () => {
+        const at = rules.indexOf(rule);
+        if (at < 0) return;
+        rules.splice(at, 1);
+        // Zanikający wiersz wychodzi z układu (leży nad swoim miejscem), wiersze pod nim i „Dodaj” od razu jadą w górę
+        const rows = [...list.children];
+        glide(rows.slice(rows.indexOf(row) + 1).concat(add), () => {
+          Object.assign(row.style, { top: row.offsetTop + 'px', left: row.offsetLeft + 'px', width: row.offsetWidth + 'px' });
+          row.classList.add('is-leaving');
+          add.hidden = rules.length >= max;
+        }, RULE_OUT);
+        setTimeout(() => row.remove(), RULE_OUT);
+        save();
       });
-      add.hidden = rules.length >= max;
+      return row;
+    };
+    const paintRules = () => {
+      list.replaceChildren(...rules.map(makeRow));
+      add.hidden = !loaded || rules.length >= max;
     };
     add.addEventListener('click', () => {
-      if (rules.length >= max) return;
-      rules.push({ time: '08:00', position: 100 });
+      if (!loaded || rules.length >= max) return;
+      const rule = { time: '08:00', position: 100 };
+      rules.push(rule);
+      glide([add], () => {
+        const row = makeRow(rule);
+        row.classList.add('is-entering');
+        row.addEventListener('animationend', () => row.classList.remove('is-entering'), { once: true });
+        list.appendChild(row);
+        add.hidden = rules.length >= max;
+      }, RULE_IN);
       save();
     });
     const rulesBox = document.createElement('div');
     rulesBox.className = 'rules-box';
     rulesBox.append(list, add, err);
     box.appendChild(quickRow('Reguły otwarcia', rulesBox));
-    getJSON('/api/outlet/rules').then(d => { rules = d.rules || []; max = d.max || 6; paintRules(); })
+    getJSON('/api/outlet/rules').then(d => { rules = d.rules || []; max = d.max || 6; loaded = true; paintRules(); })
       .catch(e => { err.textContent = e.message; });
     paintRules();
 
@@ -1977,9 +2122,14 @@
   pinCard.addEventListener('animationend', () => pinCard.classList.remove('shake'));
   document.addEventListener('keydown', e => {
     if (!$('pin-modal').classList.contains('open')) return;
-    if (/^\d$/.test(e.key)) pinKey(e.key);
-    else if (e.key === 'Backspace') pinKey('delete');
-    else if (e.key === 'Escape') pinKey('cancel');
+    const k = padKey(e);                                       // klawiatura fizyczna, też blok numeryczny
+    if (k === 'ok') {
+      // PIN zatwierdza się sam po ostatniej cyfrze. Enter z bloku numerycznego nic nie robi (nie klika „5” z fokusem);
+      // zwykły Enter zostaje dla poruszania się Tabem (wciska klawisz numpadu z fokusem).
+      if (e.code === 'NumpadEnter') e.preventDefault();
+      return;
+    }
+    if (k !== null) pinKey(k);
     else if (e.key === 'Tab') {                                // fokus krąży po klawiszach numpadu
       const keys = [...$('pin-pad').querySelectorAll('button')];
       const i = keys.indexOf(document.activeElement);
