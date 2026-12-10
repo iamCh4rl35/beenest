@@ -3480,10 +3480,11 @@ body[data-contrast="high"] .qr-dot {
 }
 
 @media (min-width: 851px) and (max-height: 720px) {
-  /* Działanie w jednej kolumnie: 8 wierszy w 2 grupach mieści się na 1024×600 dopiero z tym odstępem */
+  /* Działanie w jednej kolumnie: 9 wierszy w 2 grupach (od 2026-12-10 z Tailscale) mieści się na 1024×600
+     dopiero z tym odstępem (przy 8 wierszach wystarczało 7 px) */
   #settings-operation .setting-row {
-    padding-top: 7px;
-    padding-bottom: 7px;
+    padding-top: 4px;
+    padding-bottom: 4px;
   }
 }
 

@@ -679,6 +679,16 @@
                  zasilanie w jednym wierszu (decyzja użytkownika 2026-11-21, bez osobnej grupy „Informowanie”). -->
             <div class="setting-group">
               <div class="setting-group-title">Ul</div>
+              <!-- Tailscale (app.js -> 15h): opis i napis na przycisku zależą od stanu (Połącz / Rozłącz) -->
+              <div class="setting-row" data-admin>
+                <div>
+                  <div class="setting-label">Dostęp zdalny przez Tailscale</div>
+                  <div class="setting-desc" id="tailscale-desc">Panel ula przez internet, z dowolnego miejsca.</div>
+                </div>
+                <div class="setting-control">
+                  <button type="button" class="back-btn btn-wide" id="btn-tailscale">Połącz</button>
+                </div>
+              </div>
               <div class="setting-row" data-admin>
                 <div>
                   <div class="setting-label">Zapisy i odczyty</div>
@@ -842,7 +852,7 @@
               <div class="setting-group-title">Informacje</div>
               <div class="setting-row" style="align-items:flex-start; flex-direction:column; gap:5px;">
                 <div class="setting-label" style="font-size:18px;">BEENest — Inteligentny Ul</div>
-                <div class="setting-desc">Wersja 1.1.0 (Build 2026.12.10)</div>
+                <div class="setting-desc">Wersja 1.1.5 (Build 2026.12.10)</div>
               </div>
               <!-- Android w przeglądarce: aplikacja z ula (app.js, sekcja 18; ukryte, gdy nie ma pliku .apk) -->
               <div class="setting-row" id="apk-row" hidden>

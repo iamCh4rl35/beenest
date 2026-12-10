@@ -1619,7 +1619,9 @@ def index():
     return render_template("main.html", look_css=look_css(), auth=security_state(g.who),
                            device={"settings": look,
                                    "known": known_device(ip), "network_name": network_name(ip),
-                                   "transfer": current_transfer_token(g.who), "apk": apk_info()},
+                                   "transfer": current_transfer_token(g.who), "apk": apk_info(),
+                                   # adres ula w Tailscale – aplikacja zapamiętuje go na wyjście poza Wi-Fi ula
+                                   "remote": tailscale_remote() if g.who["level"] != UNPAIRED else None},
                            app=is_app)
 
 
@@ -2237,6 +2239,149 @@ def api_device_leave():
     session.clear()
     log(f"urządzenie odłączyło się od ula: {g.who.get('name')}")
     return jsonify(ok=True)
+
+
+# -------------------------------------------------------------
+#  Dostęp zdalny przez Tailscale (pi/tailscale.sh instaluje program i loguje go pierwszy raz)
+#  Serwer działa jako użytkownik „beenest”, który jest operatorem Tailscale (--operator), więc
+#  tailscale status / up / down / login działają bez sudo. Stan: `tailscale status --json`:
+#    NoState / Starting – program wstaje, NeedsLogin – trzeba się zalogować (AuthURL = adres logowania),
+#    NeedsMachineAuth – zalogowany, ale tailnet wymaga zatwierdzenia urządzenia, Stopped – rozłączony
+#    (konto zapamiętane), Running – połączony.
+#  Sparowane urządzenia zachowują dostęp: ciasteczko jest podpisane tym samym sekretem, więc działa pod każdym
+#  adresem ula; przeglądarka przenosi je kluczem przeniesienia (?transfer=…), aplikacja kopiuje je sama.
+# -------------------------------------------------------------
+TAILSCALE_NAME = MDNS_NAME          # nazwa ula w aplikacji Tailscale
+TAILSCALE_CACHE = 10                # s – stan dla strony głównej (adres dla aplikacji) bez uruchamiania programu co chwilę
+_tailscale = {"login": None, "cached": None, "cached_at": 0.0}
+
+
+def _tailscale_run(args, timeout=30):
+    """(ok, wynik) polecenia tailscale; wynik = stdout albo opis błędu."""
+    try:
+        r = run_system_command(["tailscale", *args], timeout=timeout)
+        return True, r.stdout
+    except FileNotFoundError:
+        return False, "Na tym urządzeniu nie ma programu Tailscale."
+    except subprocess.TimeoutExpired:
+        return False, "Tailscale nie odpowiedział na czas."
+    except subprocess.CalledProcessError as e:
+        return False, error_text(e)
+
+
+def tailscale_state():
+    """Stan Tailscale dla strony: {installed, state, ip, name, address, auth_url, account, error}."""
+    ok, out = _tailscale_run(["status", "--json"], timeout=10)
+    if not ok and "nie ma programu" in out:
+        state = {"installed": False, "state": "missing"}
+    else:
+        try:
+            d = json.loads(out) if out.strip().startswith("{") else {}
+        except ValueError:
+            d = {}
+        if not d:                      # tailscaled nie działa (usługa wyłączona) – status zwraca błąd bez JSON-a
+            state = {"installed": True, "state": "NoState", "error": out.strip()[:300]}
+        else:
+            me = d.get("Self") or {}
+            ips = [ip for ip in (d.get("TailscaleIPs") or me.get("TailscaleIPs") or []) if "." in ip]
+            user = (d.get("User") or {}).get(str(me.get("UserID")), {})
+            state = {"installed": True, "state": d.get("BackendState") or "NoState",
+                     "ip": ips[0] if ips else None,
+                     "name": (me.get("DNSName") or "").split(".")[0] or me.get("HostName"),
+                     "auth_url": d.get("AuthURL") or None,
+                     "account": user.get("LoginName") or None}
+    if state.get("ip") and state["state"] == "Running":
+        state["address"] = url(state["ip"])
+    login = _tailscale["login"]
+    if login and login.poll() is not None and state.get("state") == "NeedsLogin" and not state.get("auth_url"):
+        state["error"] = (login.stdout.read() if login.stdout else "")[-400:].strip() or "Logowanie przerwane."
+    _tailscale.update(cached=state, cached_at=time.time())
+    return state
+
+
+def tailscale_remote():
+    """{ip, address} ula w Tailscale, gdy jest połączony (dla aplikacji na Androida); inaczej None."""
+    st = _tailscale["cached"]
+    if st is None or time.time() - _tailscale["cached_at"] > TAILSCALE_CACHE:
+        st = tailscale_state()
+    return {"ip": st["ip"], "address": st["address"]} if st.get("address") else None
+
+
+def tailscale_login():
+    """Uruchamia logowanie w tle (proces czeka, aż ktoś otworzy adres logowania). Adres pojawia się w stanie."""
+    old = _tailscale["login"]
+    if old and old.poll() is None:
+        return None
+    base = ["tailscale", "login", f"--hostname={TAILSCALE_NAME}", "--accept-dns=false", "--timeout=15m"]
+    # Z --operator ul zostaje operatorem także po ponownym zalogowaniu; gdyby Tailscale tego nie przyjął – bez niego
+    for args in (base + [f"--operator={getpass.getuser()}"], base):
+        try:
+            p = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        except FileNotFoundError:
+            return "Na tym urządzeniu nie ma programu Tailscale."
+        try:
+            p.wait(timeout=2)          # szybkie wyjście = błąd (np. brak prawa zmiany operatora)
+        except subprocess.TimeoutExpired:
+            _tailscale["login"] = p    # czeka na zalogowanie – tak ma być
+            return None
+        if p.returncode == 0:
+            return None
+        problem = (p.stdout.read() if p.stdout else "").strip()
+    return problem or "Nie udało się rozpocząć logowania."
+
+
+@app.route("/api/tailscale")
+def api_tailscale():
+    if (bad := need()):
+        return bad
+    return jsonify(tailscale_state())
+
+
+@app.post("/api/tailscale/connect")
+def api_tailscale_connect():
+    """Połącz: zapamiętane konto – od razu; bez konta – rozpoczyna logowanie (adres w /api/tailscale)."""
+    if (bad := json_only() or need()):
+        return bad
+    st = tailscale_state()
+    if not st["installed"]:
+        return jsonify(error="Na ulu nie ma programu Tailscale. Zainstaluj go: sudo bash pi/tailscale.sh"), 409
+    if st["state"] in ("Running", "NeedsMachineAuth"):
+        return jsonify(tailscale_state())
+    if st.get("error") and st["state"] == "NoState":
+        return jsonify(error="Usługa Tailscale na ulu nie działa. Uruchom ul ponownie albo ponownie "
+                             "sudo bash pi/tailscale.sh."), 502
+    if st["state"] in ("NeedsLogin", "NoState"):
+        problem = tailscale_login()
+    else:
+        # Stopped = konto zapamiętane, wystarczy wstać. Gdy Tailscale chce wszystkich ustawień w poleceniu –
+        # podajemy te, które ustawia pi/tailscale.sh.
+        ok, problem = _tailscale_run(["up", "--timeout=20s"], timeout=30)
+        if not ok and "non-default" in problem:
+            ok, problem = _tailscale_run(["up", f"--hostname={TAILSCALE_NAME}", "--accept-dns=false",
+                                          f"--operator={getpass.getuser()}", "--timeout=20s"], timeout=30)
+        problem = None if ok else problem
+    if problem:
+        return jsonify(error=problem), 502
+    log(f"Tailscale: łączenie ({g.who.get('name') or 'wyświetlacz'})")
+    time.sleep(1)
+    return jsonify(tailscale_state())
+
+
+@app.post("/api/tailscale/disconnect")
+def api_tailscale_disconnect():
+    """Rozłącz (tailscale down) – konto zostaje zapamiętane, ponowne połączenie nie wymaga logowania.
+    Przerywa też rozpoczęte logowanie."""
+    if (bad := json_only() or need()):
+        return bad
+    login = _tailscale["login"]
+    if login and login.poll() is None:
+        login.terminate()
+    _tailscale["login"] = None
+    ok, problem = _tailscale_run(["down"], timeout=20)
+    if not ok:
+        return jsonify(error=problem), 502
+    log(f"Tailscale: rozłączono ({g.who.get('name') or 'wyświetlacz'})")
+    return jsonify(tailscale_state())
 
 
 # ---- Klucz (tylko wyświetlacz)

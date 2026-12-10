@@ -924,6 +924,7 @@
   const MODAL_ICONS = {
     update: '<path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>',
     power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>',
+    globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
     alert: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
     check: '<path d="M20 6L9 17l-5-5"/>',
     trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
@@ -2618,6 +2619,170 @@
     await postJSON('/api/devices/leave');
     location.replace('/');
   });
+
+  /* --- 15i. Dostęp zdalny przez Tailscale (pierwszy wiersz Działania) --- */
+  // Konfigurator jak parowanie: krok 1 aplikacja na telefonie, krok 2 logowanie ula (kod QR z adresem logowania
+  // od Tailscale, czasem jeszcze zatwierdzenie urządzenia w panelu), krok 3 adres ula. Zapamiętane konto = od razu
+  // krok 3. Stany Tailscale: app.py, sekcja „Dostęp zdalny przez Tailscale”.
+  const TS_DOWNLOAD = 'https://tailscale.com/download';
+  const TS_MACHINES = 'https://login.tailscale.com/admin/machines';
+  const pause = ms => new Promise(res => setTimeout(res, ms));
+  const shortUrl = u => u.replace(/^https?:\/\//, '');
+
+  function tsShow(st) {
+    const desc = $('tailscale-desc'), btn = $('btn-tailscale');
+    const s = st ? st.state : null;
+    btn.textContent = s === 'Running' ? 'Rozłącz' : s === 'NeedsMachineAuth' ? 'Dokończ' : 'Połącz';
+    btn.classList.toggle('btn-danger', s === 'Running');
+    desc.textContent = !st ? 'Panel ula przez internet, z dowolnego miejsca.'
+      : !st.installed ? 'Na ulu nie ma programu Tailscale.'
+      : s === 'Running' ? 'Połączono – adres ula: ' + st.ip
+      : s === 'NeedsMachineAuth' ? 'Czeka na zatwierdzenie ula w panelu Tailscale.'
+      : s === 'Stopped' ? 'Rozłączono. Konto Tailscale jest zapamiętane.'
+      : 'Panel ula przez internet, z dowolnego miejsca.';
+    tsReportToApp(st);
+  }
+
+  // Aplikacja na Androida zapamiętuje adres ula w Tailscale i łączy się z nim poza Wi-Fi ula
+  function tsReportToApp(st) {
+    if (!APP || !window.BeeNestAndroid || !window.BeeNestAndroid.setRemote) return;
+    try { window.BeeNestAndroid.setRemote(st && st.state === 'Running' && st.address ? st.address : ''); } catch (e) { }
+  }
+
+  async function tsRefresh() {
+    if (!isAdmin()) return;
+    try { tsShow(await getJSON('/api/tailscale')); } catch (e) { }
+  }
+  const remote = device.remote;
+  tsShow(remote ? { installed: true, state: 'Running', ip: remote.ip, address: remote.address } : null);
+  document.querySelector('[data-target="settings-operation"]').addEventListener('click', tsRefresh);
+  tsRefresh();
+
+  bindAction('btn-tailscale', async () => {
+    modalBusy('globe', 'Sprawdzam Tailscale…', '');
+    let st;
+    try { st = await getJSON('/api/tailscale'); }
+    catch (e) { await noticeDialog({ icon: 'alert', danger: true, title: 'Nie udało się sprawdzić Tailscale', text: e.message }); return; }
+    tsShow(st);
+    if (!st.installed) {
+      await noticeDialog({ icon: 'globe', title: 'Brak programu Tailscale',
+        text: 'Na ulu nie zainstalowano jeszcze programu Tailscale. Osoba, która konfiguruje ul, musi raz uruchomić na nim polecenie:\n*sudo bash pi/tailscale.sh*' });
+      return;
+    }
+    if (st.state === 'Running') return tsDisconnect(st);
+    if (st.state === 'NeedsMachineAuth') return tsWait(st);
+    if (st.state === 'Stopped') return tsConnect();          // konto zapamiętane – bez logowania
+    const r = await askModal({
+      icon: false, wide: true, title: 'Krok 1 z 3: przygotuj telefon',
+      text: 'Zainstaluj na telefonie aplikację *Tailscale* (Sklep Play albo App Store) i zaloguj się w niej, na przykład kontem Google.'
+        + '\nTym samym kontem za chwilę zalogujesz ul.',
+      content: qrBox(TS_DOWNLOAD, 'Kod QR do pobrania aplikacji Tailscale',
+        [infoLine('Aplikacja', 'Tailscale'), infoLine('Albo wejdź na', shortUrl(TS_DOWNLOAD))]),
+      buttons: [{ label: 'Anuluj', value: 'cancel' }, { label: 'Mam aplikację, dalej', value: 'ok', kind: 'primary' }]
+    });
+    if (r.value !== 'ok') { modalClose(); return; }
+    await tsConnect();
+  });
+
+  async function tsConnect() {
+    modalBusy('globe', 'Łączę ul z Tailscale…', 'To może potrwać kilkanaście sekund.');
+    let st;
+    try { st = await postJSON('/api/tailscale/connect'); }
+    catch (e) {
+      await noticeDialog({ icon: 'alert', danger: true, title: 'Nie udało się połączyć',
+        text: e.message + '\nSprawdź, czy ul ma internet (modem albo kabel), i spróbuj ponownie.' });
+      tsRefresh();
+      return;
+    }
+    await tsWait(st);
+  }
+
+  // Krok 2: okno zmienia się samo razem ze stanem Tailscale (odpytywanie co 2 s)
+  async function tsWait(st) {
+    const started = Date.now();
+    let shown = null, answer = null;
+    for (;;) {
+      tsShow(st);
+      if (st.state === 'Running') { await tsDone(st, true); return; }
+      if (st.error) {
+        await noticeDialog({ icon: 'alert', danger: true, title: 'Logowanie nie powiodło się', text: st.error });
+        tsRefresh();
+        return;
+      }
+      const kind = st.state === 'NeedsMachineAuth' ? 'approve' : st.auth_url ? 'login ' + st.auth_url : 'wait';
+      if (kind === 'wait' && Date.now() - started > 30000) {
+        postJSON('/api/tailscale/disconnect').catch(() => { });
+        await noticeDialog({ icon: 'alert', danger: true, title: 'Brak odpowiedzi od Tailscale',
+          text: 'Ul nie dostał adresu logowania. Najczęściej oznacza to brak internetu w ulu – sprawdź modem albo kabel i spróbuj ponownie.' });
+        tsRefresh();
+        return;
+      }
+      if (kind !== shown) {
+        shown = kind;
+        answer = askModal(kind === 'approve' ? {
+          icon: false, wide: true, title: 'Krok 2 z 3: zatwierdź ul',
+          text: 'Ul jest już zalogowany, ale Twoje konto Tailscale wymaga zatwierdzania nowych urządzeń.'
+            + '\nOtwórz panel Tailscale, znajdź *beenest*, stuknij *⋯* i wybierz *Approve*. To okno zamknie się samo.',
+          content: qrBox(TS_MACHINES, 'Kod QR do panelu urządzeń Tailscale', [infoLine('Albo wejdź na', shortUrl(TS_MACHINES))]),
+          buttons: [{ label: 'Zrobię to później', value: 'cancel' }]
+        } : kind === 'wait' ? {
+          icon: 'globe', busy: true, title: 'Krok 2 z 3: zaloguj ul', text: 'Czekam na adres logowania od Tailscale…',
+          buttons: [{ label: 'Anuluj', value: 'cancel' }]
+        } : {
+          icon: false, wide: true, title: 'Krok 2 z 3: zaloguj ul',
+          text: 'Zeskanuj kod telefonem i zaloguj się *tym samym kontem* co w aplikacji Tailscale. Ul połączy się sam, a to okno przejdzie dalej.',
+          content: qrBox(st.auth_url, 'Kod QR logowania ula do Tailscale', [infoLine('Albo otwórz', shortUrl(st.auth_url))]),
+          buttons: [{ label: 'Anuluj', value: 'cancel' }]
+        });
+      }
+      const r = await Promise.race([answer, pause(2000).then(() => null)]);
+      if (r) {
+        // Przerwane logowanie zatrzymujemy; zatwierdzenie można dokończyć później (przycisk „Dokończ”)
+        if (kind !== 'approve') postJSON('/api/tailscale/disconnect').catch(() => { });
+        modalClose();
+        setTimeout(tsRefresh, 1000);
+        return;
+      }
+      try { st = await getJSON('/api/tailscale'); } catch (e) { }
+    }
+  }
+
+  // Krok 3: adres ula. Sparowana przeglądarka telefonu może od razu otworzyć ul przez Tailscale – z kluczem
+  // przeniesienia, więc zostaje sparowana także pod tym adresem (kod QR jest bez klucza: zeskanowany innym
+  // urządzeniem nie może przenieść cudzego sparowania).
+  async function tsDone(st, wizard) {
+    const token = device.transfer;
+    const canOpen = !sec.display && !APP && token;
+    const r = await askModal({
+      icon: false, wide: true, title: wizard ? 'Krok 3 z 3: gotowe!' : 'Ul jest w Tailscale',
+      text: 'Ul jest dostępny przez internet pod adresem poniżej – na każdym telefonie z włączonym Tailscale i tym samym kontem.'
+        + (APP ? '\nAplikacja BEENest zapamiętała ten adres i połączy się sama, także poza zasięgiem Wi-Fi ula.'
+          : '\nAplikacja BEENest na Androidzie połączy się z nim sama, także poza zasięgiem Wi-Fi ula.')
+        + '\nTelefony sparowane z ulem pozostają sparowane – także przez Tailscale.',
+      content: qrBox(st.address, 'Kod QR z adresem ula w Tailscale',
+        [infoLine('Adres ula', st.ip), infoLine('Nazwa w Tailscale', st.name || 'beenest')]),
+      buttons: [{ label: 'Zamknij', value: 'close', kind: canOpen ? 'ghost' : 'primary' }]
+        .concat(canOpen ? [{ label: 'Otwórz przez Tailscale', value: 'open', kind: 'primary' }] : [])
+    });
+    modalClose();
+    if (r.value === 'open') location.href = st.address + '/?transfer=' + encodeURIComponent(token) + '#settings';
+  }
+
+  async function tsDisconnect(st) {
+    const ok = await confirmDialog({
+      icon: 'globe', danger: true, title: 'Rozłączyć ul z Tailscale?',
+      text: 'Ul przestanie być dostępny przez internet (adres *' + st.ip + '*). Wyświetlacz i Wi-Fi ula działają dalej.'
+        + '\nKonto zostanie zapamiętane – ponowne połączenie nie wymaga logowania.'
+        + (location.hostname === st.ip ? '\n*Uwaga:* to urządzenie jest połączone z ulem właśnie przez Tailscale i straci połączenie.' : ''),
+      buttons: [{ label: 'Anuluj', value: 'cancel' }, { label: 'Rozłącz', value: 'ok', kind: 'danger' }]
+    });
+    if (!ok) return;
+    modalBusy('globe', 'Rozłączam…', '');
+    try { tsShow(await postJSON('/api/tailscale/disconnect')); }
+    catch (e) { await noticeDialog({ icon: 'alert', danger: true, title: 'Nie udało się rozłączyć', text: e.message }); return; }
+    modalClose();
+    showPopup('Ul rozłączony z Tailscale.', 5000, false);
+  }
 
   setInterval(refreshSecurity, AUTH.display ? 1000 : 2000);
 

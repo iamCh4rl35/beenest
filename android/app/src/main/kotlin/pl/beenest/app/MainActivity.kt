@@ -59,6 +59,8 @@ class MainActivity : Activity() {
         const val WIFI_URL = "http://$HIVE_IP/api/app/wifi"      // nazwa i hasło Wi-Fi ula (tylko z hotspotu)
         const val DEFAULT_SSID = "BEENest Access Web"
         const val DEMO_HOST = "demo.beenest"                    // tryb demonstracyjny: strona z zasobów aplikacji
+        const val COOKIE = "beenest"                            // ciasteczko sparowania (app.py: SESSION_COOKIE_NAME)
+        val REMOTE_RE = Regex("""^http://100\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d{1,5})?$""")   // ul w Tailscale (100.64.0.0/10)
         val MIME = mapOf("html" to "text/html", "js" to "text/javascript", "css" to "text/css", "svg" to "image/svg+xml",
             "png" to "image/png", "ttf" to "font/ttf", "json" to "application/json")
 
@@ -142,10 +144,13 @@ class MainActivity : Activity() {
             val found = cm.allNetworks.firstOrNull { n ->
                 cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true && reachesHive(n)
             }
+            // Poza Wi-Fi ula: adres ula w Tailscale (VPN telefonu kieruje 100.x.y.z przez tunel)
+            val remote = if (found == null) prefs.getString("remote", null)?.takeIf { reachesRemote(it) } else null
             runOnUiThread {
                 when {
                     found != null -> useHive(found)
                     demo -> Unit
+                    remote != null -> useRemote(remote)
                     askSystem && prefs.contains("ssid") -> requestHiveWifi()
                     else -> { connecting = false; showOffline(connectingNow = false) }
                 }
@@ -158,6 +163,39 @@ class MainActivity : Activity() {
         c.connectTimeout = 1500; c.readTimeout = 1500; c.instanceFollowRedirects = false
         try { c.responseCode == 204 } finally { c.disconnect() }
     }.getOrDefault(false)
+
+    /** Ul odpowiada pod adresem w Tailscale – zwykłą siecią telefonu (bez przypinania do Wi-Fi ula). */
+    private fun reachesRemote(address: String): Boolean = runCatching {
+        val n = cm.activeNetwork ?: return false
+        val c = n.openConnection(URL("$address/generate_204")) as HttpURLConnection
+        c.connectTimeout = 3000; c.readTimeout = 3000; c.instanceFollowRedirects = false
+        try { c.responseCode == 204 } finally { c.disconnect() }
+    }.getOrDefault(false)
+
+    /** Ul przez Tailscale: ruch aplikacji zwykłą siecią telefonu (dane / Wi-Fi z internetem), to samo sparowanie. */
+    private fun useRemote(address: String) {
+        hiveNetwork = null
+        cm.bindProcessToNetwork(null)
+        connecting = false
+        offlineText.setText(R.string.connecting)
+        web.loadUrl(withPairing("$address/"))
+    }
+
+    /** Sparowanie (ciasteczko) jest jedno dla ula w Wi-Fi i w Tailscale: serwer podpisuje je tym samym sekretem, ale
+     *  WebView trzyma ciasteczka osobno dla każdego adresu. Przed otwarciem adresu kopiujemy więc ciasteczko z adresu
+     *  użytego ostatnio (tam jest najświeższe – serwer odnawia je przy każdym wejściu). */
+    private fun withPairing(target: String): String {
+        val cookies = CookieManager.getInstance()
+        val last = prefs.getString("lastUrl", null)
+        if (last != null && last != target) {
+            cookies.getCookie(last)?.split(";")?.map { it.trim() }?.firstOrNull { it.startsWith("$COOKIE=") }?.let {
+                cookies.setCookie(target, "$it; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")
+                cookies.flush()
+            }
+        }
+        prefs.edit().putString("lastUrl", target).apply()
+        return target
+    }
 
     /** Android pokazuje okno „Połączyć z BEENest Access Web?”; po zgodzie dostajemy tę sieć tylko dla aplikacji. */
     private fun requestHiveWifi() {
@@ -187,7 +225,7 @@ class MainActivity : Activity() {
         cm.bindProcessToNetwork(network)
         connecting = false
         offlineText.setText(R.string.connecting)
-        web.loadUrl(HIVE_URL)
+        web.loadUrl(withPairing(HIVE_URL))
         thread { rememberWifi(network) }
     }
 
@@ -226,7 +264,8 @@ class MainActivity : Activity() {
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                 val host = req.url.host ?: return false
-                if (host == "beenest.local" || host == HIVE_IP || host == DEMO_HOST) return false
+                val remoteHost = prefs.getString("remote", null)?.let { Uri.parse(it).host }
+                if (host == "beenest.local" || host == HIVE_IP || host == DEMO_HOST || host == remoteHost) return false
                 startActivity(Intent(Intent.ACTION_VIEW, req.url))      // obce adresy – w przeglądarce
                 return true
             }
@@ -331,6 +370,7 @@ class MainActivity : Activity() {
         }
         offlineText.setText(when {
             connectingNow -> R.string.connecting
+            prefs.contains("remote") -> R.string.offline_text_remote
             prefs.contains("ssid") -> R.string.offline_text_known
             else -> R.string.offline_text
         })
@@ -490,6 +530,13 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setTheme(theme: String, bg: String, fg: String, dark: Boolean) =
             runOnUiThread { onThemeFromPage(theme, bg, fg, dark, null, null) }
+
+        /** Adres ula w Tailscale („http://100.x.y.z”) albo "" – ul nie jest połączony z Tailscale (zapomnij). */
+        @JavascriptInterface
+        fun setRemote(address: String) {
+            if (REMOTE_RE.matches(address)) prefs.edit().putString("remote", address).apply()
+            else prefs.edit().remove("remote").apply()
+        }
 
         @JavascriptInterface
         fun openUrl(url: String) = runOnUiThread { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
