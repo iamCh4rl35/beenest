@@ -12,7 +12,7 @@
 
   /* ===== 0a. APLIKACJA NA ANDROIDA: wygląd z telefonu ===== */
   // Most window.BeeNestAndroid daje aplikacja (android/app/src/main/kotlin/pl/beenest/app/MainActivity.kt):
-  // kolory Material You, tryb ciemny, wcięcia ekranu (pasek stanu, nawigacja). W przeglądarce APP = null.
+  // tryb ciemny, wcięcia ekranu (pasek stanu, nawigacja). W przeglądarce APP = null.
   // Gest cofania i odświeżanie: sekcja 18.
   const APP = readApp();
   const UA = navigator.userAgent;
@@ -24,9 +24,10 @@
   function reportThemeToApp() {
     if (!APP || !window.BeeNestAndroid.setTheme) return;
     const cs = getComputedStyle(document.body);
-    const args = [document.body.dataset.theme || 'material-you', cs.getPropertyValue('--bg').trim(),
-      cs.getPropertyValue('--black').trim(), document.body.dataset.theme === 'material-you' ? !!APP.dark
-        : ['night-black', 'honey-grey'].includes(document.body.dataset.theme), cs.getPropertyValue('--orange').trim()];
+    // kolory jako #rrggbb (motywy Material 3 liczą je przez color-mix – Android tego nie odczyta)
+    const hex = name => cssHex(cs.getPropertyValue(name));
+    const args = [document.body.dataset.theme || 'white-pollen', hex('--bg'), hex('--black'),
+      DARK_THEMES.includes(document.body.dataset.theme), hex('--orange')];
     // b.1.0+: szósty argument = wysoki kontrast; starsza aplikacja zna tylko wersję z pięcioma
     try { window.BeeNestAndroid.setTheme(...args, document.body.dataset.contrast === 'high'); }
     catch (e) { try { window.BeeNestAndroid.setTheme(...args); } catch (e2) { } }
@@ -36,35 +37,34 @@
   // (reportThemeToApp), a strona przy starcie bierze go od niej (APP.look). null = przeglądarka albo brak zapisu.
   function appLook() {
     const look = APP && APP.look;
-    const themes = ['white-pollen', 'light-honey', 'night-black', 'honey-grey', 'material-you'];
-    return look && themes.includes(look.theme) ? { theme: look.theme, highContrast: !!look.highContrast } : null;
+    const themes = ['white-pollen', 'light-honey', 'night-black', 'honey-grey', 'bold-queen', 'shadow-drone'];
+    const theme = look && look.theme === 'material-you' ? m3Theme() : look && look.theme;   // do wersji 1.2.0
+    return themes.includes(theme) ? { theme, highContrast: !!look.highContrast } : null;
+  }
+
+  // Ciemne motywy (aplikacja: ikony pasków systemowych; kiosk: motyw GTK – pi/kiosk.sh)
+  const DARK_THEMES = ['night-black', 'honey-grey', 'shadow-drone'];
+  // Dawny Material You (tylko aplikacja) = Śmiała Królowa albo Cienisty Truteń według trybu ciemnego telefonu
+  function m3Theme() { return APP && APP.dark ? 'shadow-drone' : 'bold-queen'; }
+
+  // Dowolny kolor CSS (też color-mix) -> #rrggbb: przeglądarka sama go przelicza na kanwie 1×1
+  function cssHex(color) {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    c.fillStyle = '#000';
+    c.fillStyle = color.trim();
+    c.fillRect(0, 0, 1, 1);
+    return '#' + Array.from(c.getImageData(0, 0, 1, 1).data.slice(0, 3), v => v.toString(16).padStart(2, '0')).join('');
   }
 
   function readApp() {
     try { return window.BeeNestAndroid ? JSON.parse(window.BeeNestAndroid.info()) : null; } catch (e) { return null; }
   }
 
-  // Palety Androida: odcień 0 = biel, 1000 = czerń (odwrotnie niż tony Material 3). Z nich role kolorów motywu.
+  // Wcięcia ekranu (pasek stanu, nawigacja, wycięcie na kamerę) – strona rysuje się pod nimi
   function applyAppLook(info) {
     if (!info) return;
     const root = document.documentElement.style;
     ['top', 'right', 'bottom', 'left'].forEach((side, i) => root.setProperty('--safe-' + side, (info.insets[i] || 0) + 'px'));
-    document.body.dataset.scheme = info.dark ? 'dark' : 'light';
-    const c = info.colors;
-    if (!c) return;                       // Android 10–11: kolory zapasowe z CSS
-    const t = (p, n) => (c[p] || {})[n];
-    const roles = info.dark ? {
-      surface: t('neutral1', 900), container: t('neutral1', 800), 'on-surface': t('neutral1', 100),
-      'on-surface-variant': t('neutral2', 200), outline: t('neutral2', 700), primary: t('accent1', 200),
-      'primary-strong': t('accent1', 300), 'on-primary': t('accent1', 800), 'primary-container': t('accent1', 700),
-      'secondary-container': t('accent2', 700)
-    } : {
-      surface: t('neutral1', 10), container: t('neutral1', 50), 'on-surface': t('neutral1', 900),
-      'on-surface-variant': t('neutral2', 700), outline: t('neutral2', 200), primary: t('accent1', 600),
-      'primary-strong': t('accent1', 700), 'on-primary': t('accent1', 0), 'primary-container': t('accent1', 100),
-      'secondary-container': t('accent2', 100)
-    };
-    Object.entries(roles).forEach(([k, v]) => { if (v) document.body.style.setProperty('--m3-' + k, v); });
   }
 
   if (AUTH.level === 'unpaired') {
@@ -96,8 +96,8 @@
   // potem obowiązuje to, co zapisano w global.conf.
   function systemLook() {
     const mq = q => window.matchMedia && window.matchMedia(q).matches;
-    // Aplikacja na Androida: domyślny motyw Material You (kolory z telefonu). Strona: Biały Pyłek / Nocna Czerń.
-    return { theme: APP ? 'material-you' : mq('(prefers-color-scheme: dark)') ? 'night-black' : 'white-pollen',
+    // Aplikacja na Androida: domyślnie Śmiała Królowa / Cienisty Truteń. Strona: Biały Pyłek / Nocna Czerń.
+    return { theme: APP ? m3Theme() : mq('(prefers-color-scheme: dark)') ? 'night-black' : 'white-pollen',
       highContrast: mq('(prefers-contrast: more)') };
   }
 
@@ -213,7 +213,8 @@
     feederAlarm: true,
     feederWords: true,          // poziom dokarmiaczki słownie zamiast w %
     camera: 'external',
-    brightness: '100'          // % – tylko wyświetlacz przy ulu (sekcja 14)
+    brightness: '100',         // % – tylko wyświetlacz przy ulu (sekcja 14)
+    accentColor: '#327847'     // kolor wiodący Śmiałej Królowej i Cienistego Trutnia (wspólny dla obu)
   };
 
   // Wszystkie ustawienia są na Raspberry w data/global.conf: [storage] wspólne dla wszystkich,
@@ -246,9 +247,6 @@
   // Zapis (17. INIT) zakłada sekcję, więc później obowiązuje już wybór z Ustawień.
   const firstVisit = !device.known && !AUTH.display;
   if (firstVisit) Object.assign(settings, systemLook());
-  // Material You jest tylko w aplikacji. Ten sam telefon w Chrome ma te same ustawienia (według adresu IP) – strona
-  // pokazuje wtedy Biały Pyłek, ale nie zapisuje go (aplikacja zostaje przy Material You).
-  if (!APP && settings.theme === 'material-you') settings.theme = 'white-pollen';
   // Aplikacja: motyw zapamiętany w aplikacji wygrywa z zapisanym w ulu / w demo – i zapisuje się tam (17. INIT)
   const lookFromApp = (() => {
     const look = appLook();
@@ -257,8 +255,23 @@
     return true;
   })();
 
+  // Kolor wiodący do CSS. „system” = z telefonu (tylko aplikacja na Androida: Material You na Androidzie 12+, starsze –
+  // kolor tapety); ten sam telefon w przeglądarce (wspólne ustawienia według IP) dostaje wtedy kolor domyślny.
+  // Przeglądarka sama koloru systemu nie zdradza (Chrome daje AccentColor tylko zainstalowanym aplikacjom na komputerze).
+  function accentValue() {
+    return settings.accentColor === 'system' ? phoneAccent() || defaultSettings.accentColor : settings.accentColor;
+  }
+  function phoneAccent() {
+    const a = APP && APP.accent;
+    if (!a || !/^#[0-9a-f]{6}$/i.test(a.color)) return null;
+    if (a.source === 'system') return a.color;            // paleta Material You – już ma dobrą jasność
+    const { h, c } = hexToLch(a.color);                   // tapeta: ten odcień w jasności gotowych kolorów
+    return hueToHex(h, Math.min(c, HUE_C));
+  }
+
   function applyTheme() {
     document.body.setAttribute('data-theme', settings.theme);
+    document.body.style.setProperty('--accent', accentValue());
     document.body.setAttribute('data-contrast', settings.highContrast ? 'high' : 'normal');
     reportThemeToApp();
   }
@@ -338,7 +351,7 @@
 
   function onSettingChange(key, value) {
     settings[key] = value;
-    if (key === 'theme' || key === 'highContrast') applyTheme();
+    if (key === 'theme' || key === 'highContrast' || key === 'accentColor') applyTheme();
     if (key === 'brightness') applyBrightness(value);
     pushSettings({ [key]: value });
     render();
@@ -1439,10 +1452,52 @@
     ['white-pollen', 'Biały Pyłek', '#FFFFFF', '#FF8A00'],
     ['light-honey', 'Lekki Miodek', '#FFF8E7', '#FF9E00'],
     ['night-black', 'Nocna Czerń', '#000000', '#FF8A00'],
-    ['honey-grey', 'Miodna Szarość', '#1A1408', '#FFB800']
+    ['honey-grey', 'Miodna Szarość', '#1A1408', '#FFB800'],
+    // Material 3 Expressive: kolor wiodący wybiera się w panelu Estetyka (kropki zamiast wysokiego kontrastu)
+    ['bold-queen', 'Śmiała Królowa', 'color-mix(in oklab, var(--accent) 8%, #FFFFFF)', 'var(--accent)'],
+    ['shadow-drone', 'Cienisty Truteń', 'color-mix(in oklab, var(--accent) 10%, #111113)', 'color-mix(in oklab, var(--accent) 55%, #FFFFFF)']
   ];
-  // Tylko aplikacja na Androida: ostatni motyw = Material You (kolory z telefonu)
-  if (APP) THEMES.push(['material-you', 'Material You', 'var(--m3-surface, #FFFBFE)', 'var(--m3-primary, #6750A4)']);
+  const M3_THEMES = ['bold-queen', 'shadow-drone'];
+  // Gotowe kolory wiodące (jak na telefonach Pixel); szósta kropka = własny kolor z suwaka odcienia
+  const ACCENTS = [['#327847', 'Zielony'], ['#803191', 'Fioletowy'], ['#db3939', 'Czerwony'],
+    ['#9e1b5f', 'Malinowy'], ['#535ab0', 'Niebieski']];
+  const ICON_SYNC = '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>';
+  const ICON_PIPETTE = '<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>';
+
+  // Odcień z suwaka -> #rrggbb. Przestrzeń OKLCH: każdy odcień ma tę samą odczuwaną jasność (jak kolory gotowe),
+  // więc żółty nie wychodzi blady, a niebieski ciemny. Nasycenie maleje, aż kolor zmieści się w sRGB.
+  const HUE_L = 0.55, HUE_C = 0.15;
+  function hueToHex(h, chroma = HUE_C) {
+    const a = Math.cos(h * Math.PI / 180), b = Math.sin(h * Math.PI / 180);
+    for (let c = chroma; ; c -= 0.005) {
+      const L = HUE_L, A = c * a, B = c * b;
+      const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+      const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+      const s = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3;
+      const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
+      if (c > 0 && rgb.some(v => v < 0 || v > 1)) continue;
+      return '#' + rgb.map(v => {
+        v = Math.min(1, Math.max(0, v));
+        v = v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+        return Math.round(v * 255).toString(16).padStart(2, '0');
+      }).join('');
+    }
+  }
+  // #rrggbb -> odcień (h, położenie suwaka) i nasycenie (c) w OKLCH
+  function hexToLch(hex) {
+    const [r, g, b] = [1, 3, 5].map(i => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+    const B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+    return { h: Math.round((Math.atan2(B, A) * 180 / Math.PI + 360) % 360), c: Math.hypot(A, B) };
+  }
 
   $('tile-pair').addEventListener('click', () => $('btn-pair').click());
 
@@ -1509,10 +1564,13 @@
     }
     const themes = document.createElement('div');
     themes.className = 'theme-chips';
-    let contrastRow = null;      // przy Material You wysoki kontrast jest ukryty (kolory daje telefon)
+    // Śmiała Królowa i Cienisty Truteń: w miejscu wysokiego kontrastu – kropki koloru wiodącego
+    let contrastRow = null, accentRow = null;
     const paintThemes = () => {
       themes.querySelectorAll('.theme-chip').forEach(c => c.classList.toggle('active', c.dataset.value === settings.theme));
-      if (contrastRow) contrastRow.hidden = settings.theme === 'material-you';
+      const m3 = M3_THEMES.includes(settings.theme);
+      if (contrastRow) contrastRow.hidden = m3;
+      if (accentRow) accentRow.hidden = !m3;
     };
     THEMES.forEach(([value, label, bg, accent]) => {
       const c = document.createElement('button');
@@ -1534,6 +1592,8 @@
     toggle.firstChild.addEventListener('change', e => { onSettingChange('highContrast', e.target.checked); applySettingsToUI(); });
     contrastRow = quickRow('Wysoki kontrast', toggle);
     box.appendChild(contrastRow);
+    accentRow = quickRow('Kolor wiodący', accentPicker());
+    box.appendChild(accentRow);
     paintThemes();
     if (withLink) {
       const link = document.createElement('button');
@@ -1544,7 +1604,66 @@
       box.appendChild(link);
     }
     await openSheet({ title: 'Estetyka', content: box,
-      desc: sec.display ? 'Jasność ekranu, motyw i wysoki kontrast.' : 'Motyw i wysoki kontrast.' });
+      desc: sec.display ? 'Jasność ekranu, motyw i wysoki kontrast albo kolor wiodący.' : 'Motyw i wysoki kontrast albo kolor wiodący.' });
+  }
+
+  // Kropki koloru wiodącego + suwak odcienia (po stuknięciu w pipetę). Kolor zapisuje się w ustawieniach urządzenia
+  // (accentColor) – jeden dla obu motywów, zostaje po zmianie motywu.
+  function accentPicker() {
+    const wrap = document.createElement('div');
+    wrap.className = 'accent-box';
+    const dots = document.createElement('div');
+    dots.className = 'accent-dots';
+    // własny kolor = ani gotowy, ani „Z telefonu”; wtedy suwak jest widoczny od razu (także po ponownym otwarciu panelu)
+    const isCustom = () => settings.accentColor !== 'system' && !ACCENTS.some(([hex]) => hex === settings.accentColor.toLowerCase());
+    const hueBox = document.createElement('div');
+    hueBox.hidden = !isCustom();
+    const hue = document.createElement('input');
+    hue.type = 'range';
+    hue.className = 'hue-range';
+    hue.min = 0; hue.max = 359; hue.step = 1;
+    hue.setAttribute('aria-label', 'Odcień własnego koloru');
+    hue.style.setProperty('--hue-track', 'linear-gradient(90deg, ' +
+      Array.from({ length: 13 }, (_, i) => hueToHex(i * 30)).join(', ') + ')');
+    hueBox.appendChild(hue);
+    const picker = document.createElement('button');
+    const paint = () => {
+      dots.querySelectorAll('.accent-dot').forEach(d => d.classList.toggle('active',
+        d === picker ? isCustom() : d.dataset.value === settings.accentColor.toLowerCase()));
+      picker.style.setProperty('--dot', accentValue());
+    };
+    const dot = (value, color, name, icon) => {
+      const d = document.createElement('button');
+      d.type = 'button';
+      d.className = 'accent-dot' + (icon ? ' has-icon' : '');
+      d.dataset.value = value;
+      d.style.setProperty('--dot', color);
+      d.setAttribute('aria-label', name);
+      if (icon) d.innerHTML = '<svg viewBox="0 0 24 24">' + icon + '</svg>';
+      d.addEventListener('click', () => { hueBox.hidden = true; onSettingChange('accentColor', value); paint(); });
+      dots.appendChild(d);
+    };
+    // Aplikacja na Androida: pierwsza kropka = kolor z telefonu (Material You albo tapeta), ikona synchronizacji
+    if (phoneAccent()) dot('system', phoneAccent(), 'Kolor z telefonu', ICON_SYNC);
+    ACCENTS.forEach(([hex, name]) => dot(hex, hex, name));
+    picker.type = 'button';
+    picker.className = 'accent-dot is-picker has-icon';
+    picker.setAttribute('aria-label', 'Własny kolor');
+    picker.innerHTML = '<svg viewBox="0 0 24 24">' + ICON_PIPETTE + '</svg>';
+    picker.addEventListener('click', () => {
+      // pierwsze stuknięcie wybiera własny kolor i pokazuje suwak, kolejne chowa / pokazuje suwak
+      if (!isCustom()) { onSettingChange('accentColor', hueToHex(+hue.value)); hueBox.hidden = false; }
+      else hueBox.hidden = !hueBox.hidden;
+      paint();
+    });
+    dots.appendChild(picker);
+    // przeciąganie: podgląd na żywo, zapis po puszczeniu
+    hue.value = hexToLch(accentValue()).h;
+    hue.addEventListener('input', () => { settings.accentColor = hueToHex(+hue.value); applyTheme(); paint(); });
+    hue.addEventListener('change', () => onSettingChange('accentColor', hueToHex(+hue.value)));
+    wrap.append(dots, hueBox);
+    paint();
+    return wrap;
   }
 
   /* ===== 12b. PANEL USTAWIEŃ OD PRAWEJ (wygląda jak Urządzenia) ===== */
@@ -2986,7 +3105,12 @@
         queueSync();
       },
       // Zmiana trybu ciemnego, kolorów telefonu albo wcięć ekranu
-      update() { const info = readApp(); if (info) APP.dark = info.dark; applyAppLook(info); reportThemeToApp(); }
+      update() {
+        const info = readApp();
+        if (info) { APP.dark = info.dark; APP.accent = info.accent; }     // nowa tapeta / paleta telefonu
+        applyAppLook(info);
+        if (settings.accentColor === 'system') applyTheme(); else reportThemeToApp();
+      },
     };
   }
 })();

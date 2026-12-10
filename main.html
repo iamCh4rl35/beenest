@@ -22,7 +22,8 @@
 <!-- Motyw wpisuje serwer – bez tego strona rysowała się najpierw biało, a ciemny motyw wchodził dopiero po
      wczytaniu app.js (biały błysk przy starcie wyświetlacza). Pierwsze wejście urządzenia: app.js dobiera motyw z systemu. -->
 <body data-theme="{{ device.settings.theme }}" data-contrast="{{ 'high' if device.settings.highContrast else 'normal' }}"
-      data-device="{{ 'display' if auth.display else 'phone' }}"{% if app %} data-app="android"{% endif %}>
+      data-device="{{ 'display' if auth.display else 'phone' }}"{% if app %} data-app="android"{% endif %}
+      style="--accent: {{ '#327847' if device.settings.accentColor == 'system' else device.settings.accentColor }}">
 
   <!-- Pasek: telefon = logo po lewej, akumulator w prawym rogu (zegar pod spodem);
        szeroki ekran = kłódka i akumulator po lewej, logo na środku, zegar po prawej -->
@@ -853,7 +854,7 @@
               <div class="setting-group-title">Informacje</div>
               <div class="setting-row" style="align-items:flex-start; flex-direction:column; gap:5px;">
                 <div class="setting-label" style="font-size:18px;">BEENest — Inteligentny Ul</div>
-                <div class="setting-desc">Wersja 1.2.0 (Build 2026.12.10)</div>
+                <div class="setting-desc">Wersja 1.2.1 (Build 2026.12.10)</div>
               </div>
               <!-- Android w przeglądarce: aplikacja z ula (app.js, sekcja 18; ukryte, gdy nie ma pliku .apk) -->
               <div class="setting-row" id="apk-row" hidden>

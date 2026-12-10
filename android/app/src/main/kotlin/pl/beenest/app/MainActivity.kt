@@ -2,6 +2,7 @@ package pl.beenest.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.WallpaperManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -71,6 +72,9 @@ class MainActivity : Activity() {
             "light-honey" to R.style.Theme_BEENest_LightHoney,
             "night-black" to R.style.Theme_BEENest_NightBlack,
             "honey-grey" to R.style.Theme_BEENest_HoneyGrey,
+            // Śmiała Królowa / Cienisty Truteń: kolor wiodący wybiera strona – ekran startowy jasny / ciemny
+            "bold-queen" to R.style.Theme_BEENest_WhitePollen,
+            "shadow-drone" to R.style.Theme_BEENest_NightBlack,
         )
     }
 
@@ -381,7 +385,7 @@ class MainActivity : Activity() {
     /** Tło, tekst i ikony pasków w kolorach motywu strony; przed pierwszą stroną – z motywu okna. */
     private fun applyThemeColors() {
         val dark = if (prefs.contains("dark")) prefs.getBoolean("dark", false)
-            else prefs.getString("theme", "material-you").let { it == "night-black" || it == "honey-grey" || (it == "material-you" && isDark()) }
+            else prefs.getString("theme", "material-you").let { it == "night-black" || it == "honey-grey" || it == "shadow-drone" || (it == "material-you" && isDark()) }
         val bg = if (prefs.contains("bg")) prefs.getInt("bg", Color.WHITE)
             else (window.decorView.background as? ColorDrawable)?.color ?: if (dark) Color.BLACK else Color.WHITE
         val materialYou = Build.VERSION.SDK_INT >= 31 && prefs.getString("theme", "material-you") == "material-you"
@@ -447,6 +451,18 @@ class MainActivity : Activity() {
         if (prefs.getString("theme", "material-you") == "material-you") { prefs.edit().remove("dark").remove("bg").remove("fg").remove("accent").apply(); applyThemeColors() }
     }
 
+    /** Kolor wiodący telefonu dla opcji „Z telefonu” w panelu Estetyka. Android 12+ (Material You – Pixel, Motorola…):
+     *  główny kolor palety systemowej (odcień 600 = ton 40, jak przycisk główny w jasnym motywie). Starsze: najważniejszy
+     *  kolor tapety (WallpaperColors, bez uprawnień) – strona wyrównuje mu jasność. null = nic nie da się odczytać. */
+    private fun phoneAccent(): JSONObject? {
+        val hex = { c: Int -> String.format("#%06X", c and 0xFFFFFF) }
+        if (Build.VERSION.SDK_INT >= 31)
+            return JSONObject().put("color", hex(getColor(android.R.color.system_accent1_600))).put("source", "system")
+        val colors = runCatching { WallpaperManager.getInstance(this).getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }
+            .getOrNull() ?: return null
+        return JSONObject().put("color", hex(colors.primaryColor.toArgb())).put("source", "wallpaper")
+    }
+
     /** Paleta Material You telefonu (Android 12+): odcienie 0–1000 pięciu palet; strona robi z nich kolory motywu. */
     private fun dynamicColors(): JSONObject? {
         if (Build.VERSION.SDK_INT < 31) return null
@@ -506,6 +522,7 @@ class MainActivity : Activity() {
             put("sdk", Build.VERSION.SDK_INT)
             put("dark", isDark())
             put("colors", dynamicColors() ?: JSONObject.NULL)
+            put("accent", phoneAccent() ?: JSONObject.NULL)
             put("insets", org.json.JSONArray(insets.toList()))
             // Motyw wspólny dla ula i trybu demonstracyjnego – ostatni wybór ze strony (setTheme)
             if (prefs.contains("theme")) put("look", JSONObject().apply {

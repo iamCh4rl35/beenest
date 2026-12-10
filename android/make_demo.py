@@ -3,7 +3,7 @@ Tryb demonstracyjny aplikacji: ta sama strona co na ulu, zapisana w zasobach apl
 
     python3 android/make_demo.py        (woła go samo budowanie – zadanie makeDemo w app/build.gradle.kts)
 
-Renderuje main.html z ustawieniami domyślnymi (administrator, bez zabezpieczeń, motyw Material You) i dokłada
+Renderuje main.html z ustawieniami domyślnymi (administrator, bez zabezpieczeń, motyw Śmiała Królowa) i dokłada
 static/demo.js, który odpowiada na zapytania /api/... losowymi danymi. Wynik: android/app/src/main/assets/demo/
 (index.html + pliki ze static/ bez beenest.apk). Aplikacja serwuje je pod http://demo.beenest/ (MainActivity).
 """
@@ -20,7 +20,7 @@ import app as beenest  # noqa: E402
 
 settings = {k: d for k, (d, _) in beenest.SERVER_SETTINGS.items()}
 settings.update({k: d for k, (d, _) in beenest.DEVICE_SETTINGS.items()})
-settings["theme"] = "material-you"
+settings["theme"] = "bold-queen"
 auth = {"code": 0, "decided": None, "device": {"name": "Demo", "remembered": True}, "display": False, "level": "admin",
         "lockout": 0.0, "no_security": True, "pin_length": 6, "pin_set": True, "request": None, "via": "no-security"}
 

@@ -21,7 +21,7 @@ until curl -s -o /dev/null http://127.0.0.1/; do sleep 1; done
 CONF="$(dirname "$0")/../data/global.conf"
 THEME=$(sed -n '/^\[device 127\.0\.0\.1\]/,/^\[/s/^theme *= *//p' "$CONF" 2>/dev/null)
 case "$THEME" in
-  night-black|honey-grey) export GTK_THEME=Adwaita:dark ;;
+  night-black|honey-grey|shadow-drone) export GTK_THEME=Adwaita:dark ;;
   *) export GTK_THEME=Adwaita ;;
 esac
 

@@ -133,12 +133,26 @@ SERVER_SETTINGS = {
     "feederRate":    (True, None),
 }
 
+class _HexColor:
+    """Dozwolone wartości „#rrggbb” (kolor z suwaka odcienia) albo „system” (kolor z telefonu – tylko aplikacja na Androida,
+    kolor liczy sama strona) – działa z `in` jak zbiór."""
+    def __contains__(self, value):
+        return value == "system" or re.fullmatch(r"#[0-9a-fA-F]{6}", value) is not None
+
+    def __iter__(self):     # opis dozwolonych wartości w komentarzu global.conf
+        return iter(["#rrggbb (dowolny kolor)", "system (z telefonu, aplikacja na Androida)"])
+
+
+HEX_COLOR = _HexColor()
+
 # [device <adres IP>] – osobno dla każdego telefonu / komputera / wyświetlacza
 _HL, _RG = {"inside", "outside"}, {"current", "min-24h", "max-24h"}
 DEVICE_SETTINGS = {
+    # bold-queen (Śmiała Królowa, jasny) i shadow-drone (Cienisty Truteń, ciemny) = Material 3 z kolorem accentColor
     "theme":             ("white-pollen", {"white-pollen", "light-honey", "night-black", "honey-grey",
-                                           "material-you"}),   # material-you: tylko w aplikacji na Androida
+                                           "bold-queen", "shadow-drone"}),
     "highContrast":      (False, None),
+    "accentColor":       ("#327847", HEX_COLOR),   # kolor wiodący motywów Material 3 – wspólny dla obu
     "atmoData":          ("temperature", {"temperature", "humidity", "pressure"}),
     "tempHighlight":     ("inside", _HL),
     "tempRange":         ("current", _RG),
@@ -354,6 +368,8 @@ def _check(spec, key, value, source):
             raise ValueError(f"{key}: oczekiwano true/false")
         return value
     value = str(value).strip()
+    if key == "theme" and value == "material-you":    # do wersji 1.2.0: Material You tylko w aplikacji na Androida
+        value = "bold-queen"
     if value not in allowed:
         raise ValueError(f"{key}: niedozwolona wartość {value}")
     return value
@@ -1061,6 +1077,8 @@ BOOT_LOGO_COLORS = {
     "honey-grey/normal": ("#2E2410", "#FFF3DC", "#FFB800"),
     "honey-grey/high": ("#000000", "#FFFFFF", "#FFC107"),
 }
+# Motywy Material 3 mają logo domyślne: jasny – na białym tle, ciemny – na czarnym (bez wysokiego kontrastu)
+BOOT_LOGO_ALIASES = {"bold-queen": "white-pollen/normal", "shadow-drone": "night-black/normal"}
 _logo_lock = threading.Lock()
 
 
@@ -1070,8 +1088,8 @@ def update_boot_logo():
         return
     with _logo_lock:
         dev = get_device_settings(DISPLAY_ADDRESSES[0])
-        key = f"{dev['theme']}/{'high' if dev['highContrast'] else 'normal'}"
-        if key not in BOOT_LOGO_COLORS:           # np. material-you (tylko aplikacja, nie wyświetlacz)
+        key = BOOT_LOGO_ALIASES.get(dev["theme"]) or f"{dev['theme']}/{'high' if dev['highContrast'] else 'normal'}"
+        if key not in BOOT_LOGO_COLORS:
             return
         data = os.path.join(ROOT, "data")
         source = os.path.join(ROOT, "pi", "boot-logos", key.replace("/", "-") + ".png")
@@ -1638,8 +1656,6 @@ def index():
     ip = request.remote_addr
     is_app = "BEENestApp/" in request.headers.get("User-Agent", "")
     look = {**get_server_settings(), **get_device_settings(ip)}
-    if look["theme"] == "material-you" and not is_app:       # Material You tylko w aplikacji (app.js robi to samo)
-        look["theme"] = "white-pollen"
     return render_template("main.html", look_css=look_css(), auth=security_state(g.who),
                            device={"settings": look,
                                    "known": known_device(ip), "network_name": network_name(ip),
