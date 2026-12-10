@@ -60,9 +60,11 @@
       out[name + '_min'] = Math.min(lo, out[k]);
       out[name + '_max'] = Math.max(hi, out[k]);
     });
-    // dokarmiaczka: pełna rano, potem stopniowo pustoszeje (100 / 80 / 40 / 15 %)
+    // dokarmiaczka, jeden czujnik (od 1.1.0): pełna, wieczorem prawie pusta (100 / 15 %)
     const hour = new Date().getHours();
-    out.f_level = hour < 6 ? 100 : hour < 12 ? 80 : hour < 19 ? 40 : 15;
+    out.f_level = hour < 19 ? 100 : 15;
+    // Trzy czujniki (do wersji 1.0.0): pełna rano, potem stopniowo pustoszeje (100 / 80 / 40 / 15 %)
+    // out.f_level = hour < 6 ? 100 : hour < 12 ? 80 : hour < 19 ? 40 : 15;
     out.f_last = Math.floor(now / 86400) * 86400 - 3600 * 5;
     out.o_position = saved.outlet;
     out.o_status = outletStatus(saved.outlet);
@@ -100,7 +102,8 @@
     keys.forEach(k => {
       series[k] = [];
       for (let t = now - span + step / 2; t <= now; t += step) {
-        const v = k === 'f_level' ? [100, 80, 40, 15][Math.floor(t / 21600) % 4] : value(k, t);
+        const v = k === 'f_level' ? [100, 100, 100, 15][Math.floor(t / 21600) % 4] : value(k, t);
+        // Trzy czujniki (do wersji 1.0.0): [100, 80, 40, 15][Math.floor(t / 21600) % 4]
         series[k].push([Math.round(t), Math.round(v * 1000) / 1000]);
       }
     });

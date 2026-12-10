@@ -127,10 +127,13 @@ def _model(t):
 
 
 def feeder(t):
-    """(poziom dokarmiaczki w %, czas ostatniego napełnienia) – syrop schodzi progami, co FEEDER_CYCLE pełny."""
+    """(poziom dokarmiaczki w %, czas ostatniego napełnienia) – jeden czujnik (od 1.1.0): pełny, pod koniec cyklu
+    prawie pusty (100 / 15 %), co FEEDER_CYCLE napełnienie."""
     start = t - (t + 3 * 86400) % FEEDER_CYCLE
     part = (t - start) / FEEDER_CYCLE
-    level = 100.0 if part < 0.15 else 80.0 if part < 0.5 else 40.0 if part < 0.85 else 15.0
+    level = 100.0 if part < 0.85 else 15.0
+    # Trzy czujniki (do wersji 1.0.0): syrop schodził progami
+    # level = 100.0 if part < 0.15 else 80.0 if part < 0.5 else 40.0 if part < 0.85 else 15.0
     return level, int(start)
 
 

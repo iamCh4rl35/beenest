@@ -25,8 +25,8 @@ android {
         applicationId = "pl.beenest.app"
         minSdk = 29          // Android 10: łączenie z Wi-Fi ula (WifiNetworkSpecifier)
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.0.0"
+        versionCode = 6
+        versionName = "1.1.0"
     }
 
     signingConfigs {

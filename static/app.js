@@ -1197,7 +1197,10 @@
 
   // Poziom dokarmiaczki słownie. Sterownik podaje 100 / 80 / 40 / 15 % (3 / 2 / 1 / 0 czujników widzi ciecz,
   // feeder_detector_driver.py) – progi pośrodku, żeby słowo wynikało z poziomu, a nie z dokładnej liczby.
-  const FEEDER_WORDS = ['Wymaga napełnienia', 'Połowa zbiornika', 'Zapas płynu', 'Pełny'];
+  // Od wersji 1.1.0 jeden (dolny) czujnik: 15 % = „Prawie pusty”, 100 % = „Pełny” (środkowe słowa się nie pojawią).
+  const FEEDER_WORDS = ['Prawie pusty', 'Połowa zbiornika', 'Zapas płynu', 'Pełny'];
+  // Trzy czujniki (do wersji 1.0.0):
+  // const FEEDER_WORDS = ['Wymaga napełnienia', 'Połowa zbiornika', 'Zapas płynu', 'Pełny'];
   // Ile czujników widzi ciecz (0–3), null = brak odczytu
   function feederSensors(v) {
     if (!isNum(v)) return null;
@@ -1253,9 +1256,14 @@
     if (rise) tankPending = false;
     setLiquid($('feeder-model'), tankY(state.f_level), 176, isNum(state.f_level) && Number(state.f_level) >= 99.5, rise);
     if ($('f-level-desc')) {
-      $('f-level-desc').textContent = n === null ? 'Brak odczytu z czujników cieczy.'
-        : n === 0 ? 'Żaden z trzech czujników nie wykrywa cieczy.'
-        : 'Ciecz wykrywa ' + n + ' z 3 czujników.';
+      // Jeden (dolny) czujnik, od wersji 1.1.0
+      $('f-level-desc').textContent = n === null ? 'Brak odczytu z czujnika cieczy.'
+        : n === 0 ? 'Czujnik przy dnie nie wykrywa cieczy.'
+        : 'Czujnik przy dnie wykrywa ciecz.';
+      // Trzy czujniki (do wersji 1.0.0):
+      // $('f-level-desc').textContent = n === null ? 'Brak odczytu z czujników cieczy.'
+      //   : n === 0 ? 'Żaden z trzech czujników nie wykrywa cieczy.'
+      //   : 'Ciecz wykrywa ' + n + ' z 3 czujników.';
     }
     if ($('dash-feeder-compact')) {
       $('dash-feeder-compact').textContent = text;

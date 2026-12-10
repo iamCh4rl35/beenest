@@ -1,6 +1,12 @@
 """
-Dokarmiaczka: poziom syropu z trzech bezdotykowych czujników cieczy XKC-Y25-V na ściance zbiornika.
+Dokarmiaczka: poziom syropu z bezdotykowego czujnika cieczy XKC-Y25-V na ściance zbiornika.
 
+Od wersji 1.1.0 (2026-12-10) zostaje tylko JEDEN czujnik – dolny:
+  GPIO17 (pin 11, nakładka IO0) – czujnik przy dnie
+Odczyt daje dwa stany: 100 % „Pełny” (czujnik widzi ciecz) albo 15 % „Prawie pusty” (nie widzi).
+Pełny = 100 %, więc app.py dalej wykrywa napełnienie (brzęczyk, data) przy przejściu prawie pusty → pełny.
+
+Dawniej (do wersji 1.0.0) trzy czujniki – żeby wrócić, odkomentuj stare wartości poniżej:
   GPIO17 (pin 11) – czujnik nr 1 (dół)
   GPIO27 (pin 13) – czujnik nr 2 (środek)
   GPIO22 (pin 15) – czujnik nr 3 (góra)
@@ -19,17 +25,23 @@ import hardware
 
 KEYS = ("f_level",)
 
-SENSOR_PINS = (17, 27, 22)          # od dołu do góry
-LIQUID_IS_HIGH = False              # wyjście odwrócone czarnym przewodem (2026-11-27): wysoki = brak cieczy
-LEVEL_PERCENT = (15, 40, 80, 100)   # poziom w %, gdy ciecz widzi: żaden, dolny, środkowy, górny czujnik
-# Słownie (strona, ustawienie „Słowny stan dokarmiaczki”): Wymaga napełnienia, Połowa zbiornika, Zapas płynu, Pełny
+SENSOR_PINS = (17,)                 # jeden czujnik przy dnie (IO0)
+LIQUID_IS_HIGH = True               # 2026-12-10: wysoki = ciecz; odpięty czujnik (dzielnik do masy) = brak cieczy
+# Trzy czujniki (do wersji 1.0.0):
+# SENSOR_PINS = (17, 27, 22)          # od dołu do góry
+# LIQUID_IS_HIGH = False              # wyjście odwrócone czarnym przewodem (2026-11-27): wysoki = brak cieczy
+LEVEL_PERCENT = (15, 100)           # poziom w %: dolny czujnik nie widzi cieczy / widzi
+# Słownie (strona, ustawienie „Słowny stan dokarmiaczki”): Prawie pusty, Pełny
+# Trzy czujniki (do wersji 1.0.0):
+# LEVEL_PERCENT = (15, 40, 80, 100)   # poziom w %, gdy ciecz widzi: żaden, dolny, środkowy, górny czujnik
+# Słownie: Wymaga napełnienia, Połowa zbiornika, Zapas płynu, Pełny
 
 _ready = False
 
 
 def read() -> dict:
     """
-    f_level  – poziom pokarmu w zbiorniku   [%]  (15 / 40 / 80 / 100 – trzy progi, patrz LEVEL_PERCENT)
+    f_level  – poziom pokarmu w zbiorniku   [%]  (jeden czujnik: 15 / 100; trzy czujniki: 15 / 40 / 80 / 100)
     """
     global _ready
     if hardware.DEMO:
